@@ -17,11 +17,11 @@ For more detailed information about FPGA-to-FPGA networking, please refer to the
 
 - **Connecting Nodes**:
    - Use the **grey ports** on each node to establish connections either within the same node or between different nodes.
-   - Use the **green ports** to set up predefined configurations for connecting nodes.
 
 
 - **Editing and Configuring**:
    - Utilize the **Undo** and **Redo** buttons at the top left corner to adjust your design as needed.
+   - Click a node to open its overlay menu (rotate, delete, predefined connection options); click a connection to select it and delete it with the **✕** button or the **Delete** key.
    - Once your configuration is complete, use the following options to save or share it:
      - **Copy --fpgalink**: Generates a command for use with the `changeFPGAlinks` bash command to configure your FPGA setup.
      - **Copy URL**: Copies a URL that links directly to your current configuration, allowing you to share or revisit it later.
@@ -29,4 +29,18 @@ For more detailed information about FPGA-to-FPGA networking, please refer to the
 
 - **Importing and Exporting Configurations**:
     - To visualize an existing configuration, use the **Import Intel** or **Import Xilinx** buttons to import a command and render it within the GUI.
+
+## Development
+
+The GUI is a dependency-bundled ES-module app (no third-party CDN scripts); the diagram engine is [AntV X6](https://x6.antv.vision/), built with [Vite](https://vite.dev/).
+
+```bash
+npm install        # install dependencies
+npm run dev        # start the dev server (default: http://localhost:5173)
+npm run build      # production build into dist/
+npm run preview    # serve the production build locally
+npm run smoke      # headless Playwright smoke test against dist/ (requires npm run build first)
+```
+
+To deploy as a static site (e.g. GitHub Pages), build and publish the contents of `dist/`; the app uses relative paths (`base: './'`), so it works from any sub-path. Example configurations live in `public/examples/` and can be loaded via URL, e.g. `index.html?import=-N%202%20--fpgalink%3Dpair&node-type=intel`.
 

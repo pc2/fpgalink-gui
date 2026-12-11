@@ -1,3 +1,14 @@
+import { driver } from 'driver.js';
+import 'driver.js/dist/driver.css';
+
+import { app } from './state.js';
+import { createNodes, delete_connections, connectBasedOnConfig, showModal, closeModal } from './util.js';
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
+const rectOf = (el) => el.getBoundingClientRect();
+const fireMousedown = (el) => el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+
 const steps = {
     "basic": {
         "createNode": {
@@ -36,7 +47,6 @@ const steps = {
         }
     },
     "advanced": {
-        // createNode & nodeOptions steps are being added from the basic tutorial in the JS
         "nodeConfigurations": {
             title: 'Node Configurations',
             description: 'When you select the 3 dots, you will find the following menu. <br/> There are a set of pre-defined connections which you choose from. </br> Lets try the Pair configuration.',
@@ -53,11 +63,11 @@ const steps = {
             title: 'Connection between 2 nodes',
             description: 'You can also connect the channels of 2 different nodes.',
             side: "bottom",
-            align: 'center',
+            align: "center",
         },
-        "greenPorts": {
-            title: 'Green Ports',
-            description: 'When you connect 2 nodes with the green port, a popup will appear with different pre-defined configurations. You can select one of them and the nodes will be connected autmoatically. </br> For example, lets choose the 1:1 Mapping.',
+        "autoMapping": {
+            title: 'Automatic 1:1 Mapping',
+            description: 'Instead of wiring every channel by hand, both nodes can also be connected with an automatic 1:1 mapping: each channel of the first node is connected to its relative channel in the second node. </br> For example, lets connect the nodes like this.',
             side: "bottom",
             align: 'center',
         },
@@ -89,7 +99,6 @@ const steps = {
             side: "right",
             align: "center"
         }
-        // copy --fpgalink step is being added in the JS from the basic tutorial
     },
     "actions": {
         "undoRedo": {
@@ -104,7 +113,6 @@ const steps = {
             side: "bottom",
             align: 'center',
         },
-        // copy --fpgalink step is being added in the JS from the basic tutorial
         "copyURL": {
             title: 'Copy URL',
             description: 'If you want to share the current design that you have implemented, you can copy the following link and share it with others!',
@@ -174,12 +182,30 @@ steps["switch"]["copyConfiguration"] = steps["basic"]["copyConfiguration"];
 
 // Get tutorial type from the URL
 const url = new URL(window.location.href);
-let tutorialType = url.searchParams.get("tutorial");
-let activeSteps = steps[tutorialType];
+const tutorialType = url.searchParams.get("tutorial");
+const activeSteps = steps[tutorialType];
 
 
 // Prepare driver steps
 let driverSteps = [];
+
+// helper: invisible highlight div over the current node
+function highlightNode(cls, widthFn, heightFn) {
+    const nodeElement = $(".NodeShape");
+    if (!nodeElement) return;
+    const { left, top } = rectOf(nodeElement);
+    const outerHeight = rectOf(nodeElement).height;
+    const outerWidth = rectOf(nodeElement).width;
+
+    const div = document.createElement("div");
+    div.style.width = (widthFn ? widthFn(outerWidth, outerHeight) : 20) + "px";
+    div.style.height = (heightFn ? heightFn(outerWidth, outerHeight) : outerHeight - 45) + "px";
+    div.style.top = (heightFn ? top : top + 45) + "px";
+    div.style.left = (widthFn ? left : left + outerWidth - 10) + "px";
+    div.style.position = "absolute";
+    div.classList.add("to-be-deleted", cls);
+    document.body.appendChild(div);
+}
 
 if (tutorialType == "basic") {
     driverSteps = [
@@ -188,7 +214,6 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["createNode"],
                 onNextClick: () => {
-                    // Create a node
                     createNodes("node-intel", "east", 90, 60);
                     driverObj.moveNext();
                 },
@@ -199,29 +224,12 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["nodeStructure"],
                 onNextClick: () => {
-                    // Create a invisible div to highlight it
-                    let nodeElement = $(".NodeShape");
-                    let { left, top } = nodeElement.offset();
-                    let outerHeight = nodeElement.outerHeight();
-                    let outerWidth = nodeElement.outerWidth();
-
-                    let div = document.createElement("div");
-                    div.style.width = 20;
-                    div.style.height = outerHeight - 45;
-                    div.style.top = top + 45;
-                    div.style.left = left + outerWidth - 10;
-                    div.style.position = "absolute";
-                    div.classList.add(...["to-be-deleted", "tutorial-step3"]);
-                    $("body").append(div);
-
+                    highlightNode("tutorial-step3");
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    // Delete the node
-                    // Simulate the click on the deleteBtn of the node
                     app.view.figures.data[0].select();
                     $(".overlayMenuDeleteItem").click();
-
                     driverObj.movePrevious();
                 },
             }
@@ -231,11 +239,9 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["setConnection"],
                 onNextClick: () => {
-                    // Create a self connection
-                    let node = app.view.figures.data[0];
-                    let nodeChannels = node.getFPGAs().data[0].getChannels().data;
+                    const node = app.view.figures.data[0];
+                    const nodeChannels = node.getFPGAs().data[0].getChannels().data;
                     app.toolbar.connectChannels(nodeChannels[1], nodeChannels[3]);
-
                     driverObj.moveNext();
                 },
             },
@@ -245,16 +251,12 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["selfConnections"],
                 onNextClick: () => {
-                    let node = app.view.figures.data[0];
-                    node.select();
-
+                    app.view.figures.data[0].select();
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    // Remove the old connection
-                    let nodeConnections = app.view.figures.data[0].getAllConnections();
+                    const nodeConnections = app.view.figures.data[0].getAllConnections();
                     delete_connections(nodeConnections, app.view);
-
                     driverObj.movePrevious();
                 }
             }
@@ -264,10 +266,7 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["nodeOptions"],
                 onPrevClick: () => {
-                    // Unselect the node
-                    let node = app.view.figures.data[0];
-                    node.unselect();
-
+                    app.view.figures.data[0].unselect();
                     driverObj.movePrevious();
                 }
             }
@@ -289,10 +288,8 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["createNode"],
                 onNextClick: () => {
-                    // Create a node and select it
-                    let node = createNodes("node-intel", "east", 90, 60);
+                    const node = createNodes("node-intel", "east", 90, 60);
                     node.select();
-
                     driverObj.moveNext();
                 },
             }
@@ -302,18 +299,13 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["nodeOptions"],
                 onNextClick: () => {
-                    // Open the options menu
                     $(".overlayMenuItem.options").click();
-                    $(".custom-menu.single").addClass("pointer-none");
-
+                    $(".custom-menu.single").classList.add("pointer-none");
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    // Delete the node by simulating a click on the deleteBtn
-                    let node = app.view.figures.data[0];
-                    node.select();
+                    app.view.figures.data[0].select();
                     $(".overlayMenuDeleteItem").click();
-
                     driverObj.movePrevious();
                 }
             }
@@ -323,41 +315,27 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["nodeConfigurations"],
                 onNextClick: () => {
-                    // Create a pair connection
-                    let node = app.view.figures.data[0];
+                    const node = app.view.figures.data[0];
                     app.toolbar.createNodesAndConnections("pair", 1, [node], []);
-
-                    // Unselect the node
                     node.unselect();
+                    fireMousedown(document.body);
 
-                    // click anywhere to remove the overlay menu
-                    $("body").trigger("mousedown");
-
-                    // Create a invisible div to highlight it
-                    let nodeElement = $(".NodeShape");
-                    let { left, top } = nodeElement.offset();
-                    let outerWidth = nodeElement.outerWidth();
-                    let outerHeight = nodeElement.outerHeight();
-
-                    let div = document.createElement("div");
-                    div.style.width = outerWidth + 50;
-                    div.style.height = outerHeight;
-                    div.style.top = top;
-                    div.style.left = left;
+                    const nodeElement = $(".NodeShape");
+                    const r = rectOf(nodeElement);
+                    const div = document.createElement("div");
+                    div.style.width = r.width + 50 + "px";
+                    div.style.height = r.height + "px";
+                    div.style.top = r.top + "px";
+                    div.style.left = r.left + "px";
                     div.style.position = "absolute";
-                    div.classList.add(...["to-be-deleted", "tutorial-step7"]);
-                    $("body").append(div);
+                    div.classList.add("to-be-deleted", "tutorial-step7");
+                    document.body.appendChild(div);
 
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    // Remove the overlay menu by simulating a click anywhere
-                    $("body").trigger("mousedown");
-
-                    // Select the node again
-                    let node = app.view.figures.data[0];
-                    node.select();
-
+                    fireMousedown(document.body);
+                    app.view.figures.data[0].select();
                     driverObj.movePrevious();
                 }
             }
@@ -367,35 +345,24 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["pairConfiguration"],
                 onNextClick: () => {
-                    // Remove the old connection
                     let nodeConnections = app.view.figures.data[0].getAllConnections();
                     delete_connections(nodeConnections, app.view);
 
-                    // Create a new node
                     createNodes("node-intel", "west", 400, 60);
 
-                    // Create a connection between the 2 nodes
-                    let node1 = app.view.figures.data[0];
-                    let node2 = app.view.figures.data[1];
-                    let node1Channels = node1.getFPGAs().data[0].getChannels().data;
-                    let node2Channels = node2.getFPGAs().data[0].getChannels().data;
+                    const node1 = app.view.figures.data[0];
+                    const node2 = app.view.figures.data[1];
+                    const node1Channels = node1.getFPGAs().data[0].getChannels().data;
+                    const node2Channels = node2.getFPGAs().data[0].getChannels().data;
                     app.toolbar.connectChannels(node1Channels[1], node2Channels[1]);
-
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    // Remove the pair connections
-                    let node = app.view.figures.data[0];
+                    const node = app.view.figures.data[0];
                     delete_connections(node.getAllConnections(), app.view);
-
-
-                    // Select the node
                     node.select();
-
-                    // Open the options menu
                     $(".overlayMenuItem.options").click();
-                    $(".custom-menu.single").addClass("pointer-none");
-
+                    $(".custom-menu.single").classList.add("pointer-none");
                     driverObj.movePrevious();
                 }
             }
@@ -405,47 +372,37 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["connection2Nodes"],
                 onNextClick: () => {
-                    // Remove the old connection
                     let nodeConnections = app.view.figures.data[0].getAllConnections();
                     delete_connections(nodeConnections, app.view);
 
-                    // Connect the 2 config (green) ports
-                    let node1ConfigPort = app.view.figures.data[0].getPorts().data[0];
-                    let node2ConfigPort = app.view.figures.data[1].getPorts().data[0];
-                    var c = new HoverConnection(node1ConfigPort, node2ConfigPort);
-                    var command = new draw2d.command.CommandAdd(app.view, c, 0, 0);
-                    app.view.getCommandStack().execute(command);
+                    const node1Channels = app.view.figures.data[0].getFPGAs().data[0].getChannels().data;
+                    const node2Channels = app.view.figures.data[1].getFPGAs().data[0].getChannels().data;
+                    app.toolbar.connectChannels(node1Channels[1], node2Channels[1]);
 
-                    // Create a invisible div to highlight it
-                    let nodeElement = $(".NodeShape");
-                    let { left, top } = nodeElement.offset();
-                    let outerWidth = nodeElement.outerWidth();
+                    const nodeElement = $(".NodeShape");
+                    const { left, top } = rectOf(nodeElement);
+                    const outerWidth = rectOf(nodeElement).width;
 
-                    let div = document.createElement("div");
-                    div.style.width = 400 - 90 - outerWidth + 20;
-                    div.style.height = 45;
-                    div.style.top = top;
-                    div.style.left = left + outerWidth - 10;
+                    const div = document.createElement("div");
+                    div.style.width = 400 - 90 - outerWidth + 20 + "px";
+                    div.style.height = "45px";
+                    div.style.top = top + "px";
+                    div.style.left = left + outerWidth - 10 + "px";
                     div.style.position = "absolute";
-                    div.classList.add(...["to-be-deleted", "tutorial-step9"]);
-                    $("body").append(div);
+                    div.classList.add("to-be-deleted", "tutorial-step9");
+                    document.body.appendChild(div);
 
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    // Remove the connection between the 2 nodes
-                    let node1 = app.view.figures.data[0];
-                    let node2 = app.view.figures.data[1];
+                    const node2 = app.view.figures.data[1];
                     delete_connections(node2.getAllConnections(), app.view);
 
-                    // Remove the second node
-                    // Simulate the click on the deleteBtn of the node
                     node2.select();
                     $(".overlayMenuDeleteItem").click();
 
-                    // Recreate the pair connections
+                    const node1 = app.view.figures.data[0];
                     app.toolbar.createNodesAndConnections("pair", 1, [node1], []);
-
                     driverObj.movePrevious();
                 }
             }
@@ -453,46 +410,39 @@ if (tutorialType == "basic") {
         {
             element: '.tutorial-step9',
             popover: {
-                ...activeSteps["greenPorts"],
+                ...activeSteps["autoMapping"],
                 onNextClick: () => {
-                    // This is to remove the config port popup
-                    $(".tutorial-step9").trigger("mousedown");
+                    fireMousedown($(".tutorial-step9"));
 
-                    // Create 1:1 Mapping connections
-                    let node1 = app.view.figures.data[0];
-                    let node2 = app.view.figures.data[1];
+                    const node1 = app.view.figures.data[0];
+                    const node2 = app.view.figures.data[1];
+                    delete_connections(node1.getAllConnections(), app.view);
                     connectBasedOnConfig([node1, node2], "one-by-one");
 
-                    // Create a invisible div to highlight it
-                    let nodeElement = $(".NodeShape");
-                    let { left, top } = nodeElement.offset();
-                    let outerWidth = nodeElement.outerWidth();
-                    let outerHeight = nodeElement.outerHeight();
+                    const nodeElement = $(".NodeShape");
+                    const { left, top } = rectOf(nodeElement);
+                    const outerWidth = rectOf(nodeElement).width;
+                    const outerHeight = rectOf(nodeElement).height;
 
-                    let div = document.createElement("div");
-                    div.style.width = 400 - 90 + outerWidth;
-                    div.style.height = outerHeight;
-                    div.style.top = top;
-                    div.style.left = left;
+                    const div = document.createElement("div");
+                    div.style.width = 400 - 90 + outerWidth + "px";
+                    div.style.height = outerHeight + "px";
+                    div.style.top = top + "px";
+                    div.style.left = left + "px";
                     div.style.position = "absolute";
-                    div.classList.add(...["to-be-deleted", "tutorial-step10"]);
-                    $("body").append(div);
-
+                    div.classList.add("to-be-deleted", "tutorial-step10");
+                    document.body.appendChild(div);
 
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    // Remove the connection between the 2 config ports
-                    $(".tutorial-step9").trigger("mousedown");
+                    fireMousedown($(".tutorial-step9"));
 
-                    // Recreate the connection between the 2 nodes
-                    let node1 = app.view.figures.data[0];
-                    let node2 = app.view.figures.data[1];
-                    let node1Channels = node1.getFPGAs().data[0].getChannels().data;
-                    let node2Channels = node2.getFPGAs().data[0].getChannels().data;
+                    const node1 = app.view.figures.data[0];
+                    const node2 = app.view.figures.data[1];
+                    const node1Channels = node1.getFPGAs().data[0].getChannels().data;
+                    const node2Channels = node2.getFPGAs().data[0].getChannels().data;
                     app.toolbar.connectChannels(node1Channels[1], node2Channels[1]);
-
-
                     driverObj.movePrevious();
                 }
             }
@@ -502,19 +452,13 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["mapping1:1"],
                 onPrevClick: () => {
-                    let node1 = app.view.figures.data[0];
-                    let node2 = app.view.figures.data[1];
-
-                    // Remove the pair connections
+                    const node1 = app.view.figures.data[0];
+                    const node2 = app.view.figures.data[1];
                     delete_connections(node1.getAllConnections(), app.view);
 
-                    // Recreate the connection between the 2 config ports
-                    let node1ConfigPort = node1.getPorts().data[0];
-                    let node2ConfigPort = node2.getPorts().data[0];
-                    var c = new HoverConnection(node1ConfigPort, node2ConfigPort);
-                    var command = new draw2d.command.CommandAdd(app.view, c, 0, 0);
-                    app.view.getCommandStack().execute(command);
-
+                    const node1Channels = node1.getFPGAs().data[0].getChannels().data;
+                    const node2Channels = node2.getFPGAs().data[0].getChannels().data;
+                    app.toolbar.connectChannels(node1Channels[1], node2Channels[1]);
                     driverObj.movePrevious();
                 }
             }
@@ -560,7 +504,6 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["createSwitch"],
                 onNextClick: () => {
-                    // Create a switch
                     createNodes("node-ethernet-switch", "north", 400, 60);
                     driverObj.moveNext();
                 },
@@ -571,35 +514,30 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["createNode"],
                 onNextClick: () => {
-                    // Create a node
                     createNodes("node-xilinx", "east", 90, 60);
 
-                    // Create a invisible div to highlight it
-                    let nodeElement = $(".NodeShape");
-                    let { left, top } = nodeElement.offset();
-                    let nodeOuterHeight = nodeElement.outerHeight();
-                    let nodeOuterWidth = nodeElement.outerWidth();
+                    const nodeElement = $(".NodeShape");
+                    const { left, top } = rectOf(nodeElement);
+                    const nodeOuterHeight = rectOf(nodeElement).height;
+                    const nodeOuterWidth = rectOf(nodeElement).width;
 
-                    let switchElement = $(".SwitchShape");
-                    let switchOuterWidth = switchElement.outerWidth();
+                    const switchElement = $(".SwitchShape");
+                    const switchOuterWidth = rectOf(switchElement).width;
 
-                    let div = document.createElement("div");
-                    div.style.width = (400 - 90) + switchOuterWidth;
-                    div.style.height = nodeOuterHeight;
-                    div.style.top = top;
-                    div.style.left = left;
+                    const div = document.createElement("div");
+                    div.style.width = (400 - 90) + switchOuterWidth + "px";
+                    div.style.height = nodeOuterHeight + "px";
+                    div.style.top = top + "px";
+                    div.style.left = left + "px";
                     div.style.position = "absolute";
-                    div.classList.add(...["to-be-deleted", "tutorial-step2"]);
-                    $("body").append(div);
+                    div.classList.add("to-be-deleted", "tutorial-step2");
+                    document.body.appendChild(div);
 
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    // Delete the switch
-                    // Simulate the click on the deleteBtn of the switch
                     app.view.figures.data[0].select();
                     $(".overlayMenuDeleteItem").click();
-
                     driverObj.movePrevious();
                 },
             }
@@ -609,19 +547,14 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["setConnections"],
                 onNextClick: () => {
-                    // Create a 1:1 connection between the node and the switch
-                    let eth_switch = app.view.figures.data[0];
-                    let node = app.view.figures.data[1];
-                    connectBasedOnConfig([node], "one-by-one", eth_switch)
-
+                    const eth_switch = app.view.figures.data[0];
+                    const node = app.view.figures.data[1];
+                    connectBasedOnConfig([node], "one-by-one", eth_switch);
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    // Delete the node
-                    // Simulate the click on the deleteBtn of the node
                     app.view.figures.data[1].select();
                     $(".overlayMenuDeleteItem").click();
-
                     driverObj.movePrevious();
                 },
             }
@@ -631,10 +564,8 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["showConnections"],
                 onPrevClick: () => {
-                    // Remove the connections between the node and the switch
-                    let nodeConnections = app.view.figures.data[0].getAllConnections();
+                    const nodeConnections = app.view.figures.data[0].getAllConnections();
                     delete_connections(nodeConnections, app.view);
-
                     driverObj.movePrevious();
                 }
             },
@@ -649,75 +580,21 @@ if (tutorialType == "basic") {
 } else if (tutorialType == "topologies") {
     // Open the drop down for custom topologies
     $(".menu.topologies .menu-header").click();
-    $(".menu.topologies .elements").addClass("pointer-none");
+    $(".menu.topologies .elements").classList.add("pointer-none");
 
     driverSteps = [
-        // {
-        //     element: '.menu.topologies .elements',
-        //     popover: {
-        //         ...activeSteps["introduction"],
-        //     }
-        // },
-        // {
-        //     element: '.menu.topologies .elements button:first-child',
-        //     popover: {
-        //         ...activeSteps["createRing"],
-        //         onNextClick: () => {
-        //             // Open the ring modal
-        //             showModal(document.getElementById("ring-topology-modal"));
-        //             $("#ring-topology-modal .main").addClass("pointer-none");
-        //             driverObj.moveNext();
-        //         },
-        //     }
-        // },
-        // {
-        //     element: '#ring-topology-modal .main',
-        //     popover: {
-        //         ...activeSteps["ringModal"],
-        //         onPrevClick: () => {
-        //             // Close the ring modal
-        //             closeModal(document.getElementById("ring-topology-modal"));
-        //             driverObj.movePrevious();
-        //         }
-        //     }
-        // },
-        // {
-        //     element: '#ring-topology-modal label[for="ringType"]',
-        //     popover: {
-        //         ...activeSteps["ringType"],
-        //     }
-        // },
-        // {
-        //     element: '#ring-topology-modal label[for="nodesNb"]',
-        //     popover: {
-        //         ...activeSteps["nodesNb"],
-        //     }
-        // },
-        // {
-        //     element: '#ring-topology-modal button[type="submit"]',
-        //     popover: {
-        //         ...activeSteps["submit"],
-        //         onNextClick: () => {
-        //             // Close the ring modal
-        //             closeModal(document.getElementById("ring-topology-modal"));
-        //             driverObj.moveNext();
-        //         }
-        //     }
-        // },
         {
             element: '.menu.topologies .elements button:last-child',
             popover: {
                 ...activeSteps["createTorus"],
                 onNextClick: () => {
-                    // Open the torus modal
                     showModal(document.getElementById("torus-topology-modal"));
-                    $("#torus-topology-modal .main").addClass("pointer-none");
+                    $("#torus-topology-modal .main").classList.add("pointer-none");
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    // Open the ring modal
                     showModal(document.getElementById("ring-topology-modal"));
-                    $("#ring-topology-modal .main").addClass("pointer-none");
+                    $("#ring-topology-modal .main").classList.add("pointer-none");
                     driverObj.movePrevious();
                 }
             }
@@ -727,7 +604,6 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["torusModal"],
                 onPrevClick: () => {
-                    // Close the torus modal
                     closeModal(document.getElementById("torus-topology-modal"));
                     driverObj.movePrevious();
                 }
@@ -744,7 +620,7 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["nodesNb"],
                 onNextClick: () => {
-                    $("body").addClass("wide-driver-popup");
+                    document.body.classList.add("wide-driver-popup");
                     driverObj.moveNext();
                 }
             }
@@ -752,13 +628,13 @@ if (tutorialType == "basic") {
         {
             element: '#torus-topology-modal label[for="viewMode"]',
             popover: {
-                ...activeSteps["viewMode"], 
+                ...activeSteps["viewMode"],
                 onNextClick: () => {
-                    $("body").removeClass("wide-driver-popup");
+                    document.body.classList.remove("wide-driver-popup");
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    $("body").removeClass("wide-driver-popup");
+                    document.body.classList.remove("wide-driver-popup");
                     driverObj.movePrevious();
                 }
             }
@@ -768,12 +644,11 @@ if (tutorialType == "basic") {
             popover: {
                 ...activeSteps["submit"],
                 onNextClick: () => {
-                    // Close the torus modal
                     closeModal(document.getElementById("torus-topology-modal"));
                     driverObj.moveNext();
                 },
                 onPrevClick: () => {
-                    $("body").addClass("wide-driver-popup");
+                    document.body.classList.add("wide-driver-popup");
                     driverObj.movePrevious();
                 }
             }
@@ -781,21 +656,14 @@ if (tutorialType == "basic") {
     ]
 }
 
-const driver = window.driver.js.driver;
 const driverObj = driver({
     showProgress: true,
     steps: driverSteps,
     onDestroyStarted: () => {
-        // Delete all intermediate divs
-        $(".to-be-deleted").remove();
-        $(".pointer-none").removeClass("pointer-none");
+        $$(".to-be-deleted").forEach((el) => el.remove());
+        $$(".pointer-none").forEach((el) => el.classList.remove("pointer-none"));
 
         driverObj.destroy();
-
-        // Remove the "tutorial=*" from the URL
-        // const url = new URL(window.location.href);
-        // url.search = "";
-        // window.history.replaceState({}, document.title, url);
     }
 });
 

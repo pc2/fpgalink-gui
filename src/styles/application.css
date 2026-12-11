@@ -151,8 +151,61 @@ input {
   margin-top: -5px;
 }
 
-rect.draw2d_ResizeHandle {
-  display: none;
+/* X6 canvas elements */
+.x6-node.selected .node-body,
+.x6-node.selected .fig-body,
+.x6-node.selected .torus-body {
+  stroke: #2c70ff;
+  stroke-width: 2px;
+}
+
+.x6-edge {
+  cursor: pointer;
+}
+
+.x6-edge.selected path {
+  stroke-width: 5px;
+}
+
+.x6-port:hover .port-body {
+  fill: #2c70ff;
+}
+
+.label-editor {
+  position: absolute;
+  z-index: 2000;
+  font-size: 12px;
+  text-align: center;
+  border: 1px solid #2c70ff;
+  border-radius: 3px;
+  background: #fff;
+  color: #333;
+}
+
+/* plain button styling (replaces jquery-ui .button()) */
+button {
+  background: #f8f8f8;
+  border: 1px solid #c6c6c6;
+  border-radius: 4px;
+  padding: 4px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  margin: 2px;
+}
+
+button:hover:not(:disabled) {
+  background: #e8f0fe;
+  border-color: #2c70ff;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#navigation button {
+  min-width: 150px;
+  margin-bottom: 15px;
 }
 
 

@@ -1,0 +1,64 @@
+/* Replaces jquery.layout: CSS grid for the sidebar + content panes. */
+html,
+body {
+    height: 100%;
+    margin: 0;
+}
+
+#container {
+    display: grid;
+    grid-template-columns: 240px 6px 1fr;
+    height: 100vh;
+    overflow: hidden;
+}
+
+#navigation {
+    padding: 0px 10px;
+    margin: 0px;
+    background: transparent url(./background_drak.jpg);
+    text-align: center;
+    overflow-y: auto;
+}
+
+#divider {
+    cursor: col-resize;
+    background: #9a9a9a;
+}
+
+#divider:hover {
+    background: #2c70ff;
+}
+
+#content {
+    padding: 0px;
+    margin: 0px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+#toolbar {
+    flex: none;
+    height: 50px;
+    box-sizing: border-box;
+}
+
+#canvas-wrap {
+    flex: 1;
+    overflow: auto;
+    position: relative;
+    min-height: 0;
+}
+
+#canvas {
+    width: 3000px;
+    height: 3000px;
+    padding: 0px;
+    margin: 0px;
+    background-color: #FAFAFA;
+}
+
+#canvas .x6-graph {
+    display: block;
+}
