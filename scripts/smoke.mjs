@@ -159,7 +159,7 @@ async function edgeGeometry(page) {
     check('pair: 2 nodes created', nodeCount === 2, `nodes=${nodeCount}`);
     check('pair: 8 connections created', edgeCount === 8, `edges=${edgeCount}`);
 
-    // every connection renders a path with the default (manhattan) router
+    // every connection renders a path with the default router
     const rendered = await page.evaluate(() => window.app.view.getLines().data
         .filter((l) => { const v = window.app.view.graph.findView(l.cell); const p = v && v.container.querySelector('path'); return p && (p.getAttribute('d') || '').length > 4; }).length);
     check('pair: all 8 connections rendered as paths', rendered === 8, `rendered=${rendered}`);
@@ -231,33 +231,42 @@ async function edgeGeometry(page) {
     await page.close();
 }
 
-// --- 5b. native router/connector switching renders as-is ---
+// --- 5b. default spline routing + router switching ---
 {
     const cmd = '-N 2 --fpgalink=n00:acl0:ch0-n01:acl0:ch1 --fpgalink=n00:acl0:ch2-n01:acl0:ch3';
     const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent(cmd) + '&node-type=intel');
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(400);
     const pathSig = () => page.evaluate(() => window.app.view.getLines().data.map((l) => {
         const v = window.app.view.graph.findView(l.cell);
         const p = v && v.container.querySelector('path');
         return (p && p.getAttribute('d')) || '';
     }).join('|'));
-    const before = await pathSig();
-    await page.evaluate(() => { const s = document.getElementById('connection_connector'); s.value = 'smooth'; s.dispatchEvent(new Event('change')); });
-    await page.waitForTimeout(300);
-    const smooth = await pathSig();
-    check('connector smooth renders curves', smooth.includes('C') && smooth !== before);
-    await page.evaluate(() => { const s = document.getElementById('connection_connector'); s.value = 'normal'; s.dispatchEvent(new Event('change')); });
-    await page.waitForTimeout(300);
-    check('connector back to normal renders polylines', (await pathSig()) === before);
-    await page.evaluate(() => { const s = document.getElementById('connection_router'); s.value = 'er'; s.dispatchEvent(new Event('change')); });
-    await page.waitForTimeout(300);
-    const er = await page.evaluate(() => window.app.view.getLines().data[0].cell.getRouter().name);
-    check('router er applies', er === 'er', `router=${er}`);
-    await page.evaluate(() => { const s = document.getElementById('connection_router'); s.value = 'manhattan'; s.dispatchEvent(new Event('change')); });
-    await page.waitForTimeout(300);
-    check('router/connector switching: no errors', errors.length === 0, errors.join(' | '));
+    const routing = () => page.evaluate(() => {
+        const c = window.app.view.getLines().data[0].cell;
+        return c.getRouter().name + '+' + c.getConnector().name;
+    });
+    const select = async (value) => {
+        await page.evaluate((v) => { const s = document.getElementById('connection_router'); s.value = v; s.dispatchEvent(new Event('change')); }, value);
+        await page.waitForTimeout(300);
+    };
+    check('default routing is draw2d+spline', (await routing()) === 'draw2d+spline', await routing());
+    const def = await pathSig();
+    check('spline renders curves', def.includes('C'));
+    // obstacle-free routing: at most 3 bends, i.e. at most 4 curve segments per link
+    const maxCurves = Math.max(...def.split('|').map((d) => (d.match(/C/g) || []).length));
+    check('spline has no detours', maxCurves <= 4, `curves=${maxCurves}`);
+    await select('manhattan');
+    const man = await pathSig();
+    check('manhattan renders a different path', man !== def && (await routing()) === 'draw2d+rounded');
+    await select('direct');
+    const direct = await pathSig();
+    check('direct renders straight lines', !direct.includes('C') && (await routing()) === 'normal+normal');
+    await select('spline');
+    check('back to spline restores default rendering', (await pathSig()) === def);
+    check('router switch: no errors', errors.length === 0, errors.join(' | '));
     await page.close();
 }
+
 // --- 6. torus2 FPGA view (sessionStorage flag) ---
 {
     const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent('-N 4 --fpgalink=torus2') + '&node-type=intel&torus=1');
@@ -360,8 +369,8 @@ async function edgeGeometry(page) {
         const l = window.app.view.getLines().data[0];
         return { router: l.cell.getRouter().name, vertices: l.cell.getVertices().length };
     });
-    check('default routing produces turns',
-        routeInfo.router === 'manhattan' || routeInfo.vertices >= 2,
+    check('default routing is draw2d without vertices',
+        routeInfo.router === 'draw2d' && routeInfo.vertices === 0,
         JSON.stringify(routeInfo));
 
     // click on an edge (on a route vertex) selects it and shows the delete overlay
@@ -369,12 +378,9 @@ async function edgeGeometry(page) {
         const clickPt = await page.evaluate(() => {
             const edge = window.app.view.graph.getEdges()[0];
             const view = window.app.view.graph.findView(edge);
-            const d = view.container.querySelector('path').getAttribute('d');
-            const nums = (d.match(/-?\d+(\.\d+)?/g) || []).map(Number);
-            const pts = [];
-            for (let i = 0; i + 1 < nums.length; i += 2) pts.push({ x: nums[i], y: nums[i + 1] });
-            // second vertex of the route (clear of the node boxes), else midpoint
-            const p = pts.length >= 2 ? pts[1] : { x: (pts[0].x + pts[pts.length - 1].x) / 2, y: (pts[0].y + pts[pts.length - 1].y) / 2 };
+            const path = view.container.querySelector('path');
+            // midpoint of the rendered path (works for polylines and spline curves)
+            const p = path.getPointAtLength(path.getTotalLength() / 2);
             return window.app.view.graph.localToClient(p.x, p.y);
         });
         await page.mouse.click(clickPt.x, clickPt.y);
@@ -406,14 +412,14 @@ async function edgeGeometry(page) {
     await page.close();
 }
 
-// --- 12. straight parallel edges render without pinned vertices ---
+// --- 12. parallel edges are routed without vertices ---
 {
     const cmd = '-N 2 --fpgalink=n00:acl0:ch0-n01:acl0:ch0 --fpgalink=n00:acl0:ch2-n01:acl0:ch2 --fpgalink=n00:acl1:ch1-n01:acl1:ch1';
     const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent(cmd) + '&node-type=intel');
     await page.waitForTimeout(400);
     const pinned = await page.evaluate(() => window.app.view.getLines().data
         .filter((l) => l.cell.getVertices().length > 0).length);
-    check('parallel edges render natively (no pinned vertices)', pinned === 0, `pinned=${pinned}`);
+    check('parallel edges have no vertices', pinned === 0, `pinned=${pinned}`);
     check('parallel lines: no errors', errors.length === 0, errors.join(' | '));
     await page.close();
 }

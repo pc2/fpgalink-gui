@@ -119,7 +119,16 @@ Graph.registerNode('torus-square', {
 
 Graph.registerEdge('fpga-link', {
     inherit: 'edge',
+    markup: [
+        { tagName: 'path', selector: 'wrap', groupSelector: 'lines', attrs: { fill: 'none', cursor: 'pointer', stroke: 'transparent', strokeLinecap: 'round' } },
+        { tagName: 'path', selector: 'outline', groupSelector: 'lines', attrs: { fill: 'none', pointerEvents: 'none' } },
+        { tagName: 'path', selector: 'line', groupSelector: 'lines', attrs: { fill: 'none', pointerEvents: 'none' } },
+    ],
     attrs: {
+        outline: {
+            stroke: '#303030',
+            strokeWidth: 5,
+        },
         line: {
             stroke: '#b9dd69',
             strokeWidth: 3,

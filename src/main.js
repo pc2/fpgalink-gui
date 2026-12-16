@@ -5,7 +5,7 @@ import './styles/application.css';
 import { app } from './app/state.js';
 import { Application } from './app/application.js';
 import { NodeTypeEnum } from './app/enums.js';
-import { initConnections, setSpreadEnabled } from './app/connections.js';
+import { initConnections, ROUTINGS } from './app/connections.js';
 import { CommandAttr, CommandCollection, CommandDelete } from './app/commands.js';
 import {
     createNodes, generate_fpgalink_output, checkIfTorusView,
@@ -108,25 +108,15 @@ document.addEventListener("DOMContentLoaded", function () {
         app.view.setGridEnabled(!app.view.gridEnabled);
     });
 
-    // Change router/connector for all connections (native X6 names)
-    const routerSelect = document.getElementById("connection_router");
-    const connectorSelect = document.getElementById("connection_connector");
-    const applyRouting = () => {
-        const router = routerSelect.value, connector = connectorSelect.value;
+    // Change the routing of all connections
+    document.getElementById("connection_router").addEventListener('change', function () {
+        const { router, connector } = ROUTINGS[this.value];
         app.application.setDefaultRouting(router, connector);
         const command = new CommandCollection();
         app.view.getLines().each((i, line) => {
             command.add(new CommandAttr(line, { router, connector }));
         });
         app.view.getCommandStack().execute(command);
-    };
-    routerSelect.addEventListener('change', applyRouting);
-    connectorSelect.addEventListener('change', applyRouting);
-
-    // Single setting: spread parallel links so they don't overlap (off = pure
-    // native X6 rendering)
-    document.getElementById('spread_links').addEventListener('change', function () {
-        setSpreadEnabled(this.checked);
     });
 
     // Custom topology buttons + modals

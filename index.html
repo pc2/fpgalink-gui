@@ -67,22 +67,12 @@
             </p>
             <div class="elements" style="display: none;">
                 <button id="toggleGridButton">Toggle Grid</button>
-                <p style="color:#fff;">Router</p>
+                <p style="color:#fff;">Change Router</p>
                 <select id="connection_router">
-                    <option value="normal">normal</option>
-                    <option value="orthogonal">orthogonal</option>
-                    <option value="manhattan" selected="selected">manhattan</option>
-                    <option value="metro">metro</option>
-                    <option value="er">er</option>
-                    <option value="oneside">oneside</option>
-                </select>
-                <p style="color:#fff;"><label style="color:#fff;"><input type="checkbox" id="spread_links" checked> Spread parallel links (no overlap)</label></p>
-                <p style="color:#fff;">Connector</p>
-                <select id="connection_connector">
-                    <option value="normal" selected="selected">normal</option>
-                    <option value="smooth">smooth</option>
-                    <option value="rounded">rounded</option>
-                    <option value="jumpover">jumpover</option>
+                    <option value="spline" selected="selected">Spline</option>
+                    <option value="manhattan">Manhattan</option>
+                    <option value="bridged">Manhattan Bridged</option>
+                    <option value="direct">Direct</option>
                 </select>
             </div>
         </div>
