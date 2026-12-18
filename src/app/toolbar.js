@@ -88,6 +88,23 @@ export class Toolbar {
 
         this.html.appendChild(this.delimiter());
 
+        // Export iframe snippet (read-only view)
+        this.embedExportInput = document.createElement('input');
+        this.embedExportInput.type = 'text';
+        this.embedExportInput.id = 'embedExportInput';
+        this.embedExportInput.hidden = true;
+        this.html.appendChild(this.embedExportInput);
+
+        this.embedExportButton = document.createElement('button');
+        this.embedExportButton.className = 'copy-embed';
+        this.embedExportButton.textContent = 'Copy Embed';
+        this.embedExportButton.addEventListener('click', () => {
+            navigator.clipboard.writeText(this.embedExportInput.value);
+        });
+        this.html.appendChild(this.embedExportButton);
+
+        this.html.appendChild(this.delimiter());
+
         // Export SVG
         this.svgExportButton = document.createElement('button');
         this.svgExportButton.className = 'export-svg';
@@ -179,6 +196,7 @@ export class Toolbar {
         let srun_N = -1;
         let srun_S = -1;
         const fpgalinks = [];
+        let hostnames = [];
 
         let i = 0;
         if ((i = srun_raw.indexOf(srun_N_needle)) > -1) {
@@ -196,13 +214,12 @@ export class Toolbar {
                 if (!resultFPGA[5].includes("eth")) mapFPGA.set(resultFPGA[6], 1);
             }
 
-            let replace_runner = 0;
-            for (const key of mapFPGA.keys()) {
-                srun_raw = srun_raw.replaceAll(key, "n" + replace_runner.toString().padStart(2, '0'));
-                replace_runner += 1;
-            }
+            hostnames = [...mapFPGA.keys()];
+            hostnames.forEach((host, index) => {
+                srun_raw = srun_raw.replaceAll(host, pad_node_name(index));
+            });
 
-            const reg = /((n[01]{1}\d{1}):(acl[012]{1}):(ch[0123]{1})|eth\d{2})-((n[01]{1}\d{1}):(acl[012]{1}):(ch[0123]{1})|eth\d{2})/g;
+            const reg = /((n\d{2,}):(acl[012]{1}):(ch[0123]{1})|eth\d{2})-((n\d{2,}):(acl[012]{1}):(ch[0123]{1})|eth\d{2})/g;
             let result;
             const mapN = new Map();
             const mapS = new Map();
@@ -215,7 +232,8 @@ export class Toolbar {
                 else mapS.set(result[5], 1);
             }
 
-            srun_N = mapN.size;
+            // nodes without links still occupy their index
+            srun_N = Math.max(-1, ...[...mapN.keys()].map((n) => parseInt(n.substring(1)))) + 1;
             srun_S = mapS.size;
         }
 
@@ -239,8 +257,8 @@ export class Toolbar {
         for (i = 0; i < srun_N; i++) {
             let orientation = OrientationEnum.east;
             if (i % 2 == 1) orientation = OrientationEnum.west;
-            const node = new NodeShape({ orientation });
-            node.setName(this.view.getNodeNameNew());
+            const node = new NodeShape({ orientation, index: this.view.getNextNodeIndex() });
+            if (hostnames[i]) node.setHostname(hostnames[i]);
 
             const num_fpgas = node_type == NodeTypeEnum.intel ? 2 : 3;
             const num_channels = node_type == NodeTypeEnum.intel ? 4 : 2;
@@ -516,6 +534,7 @@ export class Toolbar {
 
         const command = new CommandAdd(this.view, c, 0, 0);
         this.view.getCommandStack().execute(command);
+        return c;
     }
 
     arrangeTopology(topology_name, fpganodes) {

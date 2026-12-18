@@ -176,7 +176,7 @@ async function edgeGeometry(page) {
     const exportVal = await page.evaluate(() => document.getElementById('srunExportInput').value);
     check('pair: fpgalink export generated', exportVal.includes('--fpgalink=n00:acl0:ch0-n00:acl1:ch0'), exportVal.slice(0, 80));
     const urlVal = await page.evaluate(() => document.getElementById('urlExportInput').value);
-    check('pair: URL export generated', urlVal.includes('import='), urlVal.slice(0, 60));
+    check('pair: URL export generated', urlVal.includes('?nodes=intel,') && urlVal.includes('links=n00:acl0:ch0-n00:acl1:ch0'), urlVal.slice(0, 120));
 
     // undo / redo
     await page.click('text=Undo');
@@ -421,6 +421,205 @@ async function edgeGeometry(page) {
         .filter((l) => l.cell.getVertices().length > 0).length);
     check('parallel edges have no vertices', pinned === 0, `pinned=${pinned}`);
     check('parallel lines: no errors', errors.length === 0, errors.join(' | '));
+    await page.close();
+}
+
+// --- 13. node names: inline editing, validation, undo ---
+const NAMES_CMD = '-N 3 --fpgalink=n00:acl0:ch0-n01:acl0:ch0 --fpgalink=n01:acl1:ch2-n01:acl1:ch2 --fpgalink=n02:acl0:ch1-n00:acl1:ch3';
+let sharedUrl = '';
+let sharedState = null;
+{
+    const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent(NAMES_CMD) + '&node-type=intel');
+    // client center of the header (labelBg) of a node or FPGA cell
+    const header = (sel) => page.evaluate((sel) => {
+        const node = window.app.view.figures.data.find((f) => f.getIndex?.() === sel.node);
+        const cell = sel.fpga === undefined ? node.cell : node.fpgas[sel.fpga].cell;
+        const p = cell.position(), bg = cell.attr('labelBg');
+        return window.app.view.graph.localToClient(p.x + bg.x + bg.width / 2, p.y + bg.y + bg.height / 2);
+    }, sel);
+    const editName = async (sel, text) => {
+        const pt = await header(sel);
+        await page.mouse.dblclick(pt.x, pt.y);
+        await page.waitForSelector('input.label-editor');
+        await page.fill('input.label-editor', text);
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(50);
+        return page.evaluate(() => {
+            const input = document.querySelector('input.label-editor');
+            return input ? input.className : null;
+        });
+    };
+    const names = () => page.evaluate(() => window.app.view.figures.data
+        .filter((f) => f.NAME === 'NodeShape').sort((a, b) => a.getIndex() - b.getIndex())
+        .map((n) => ({ name: n.getName(), host: n.getHostname(), label: n.cell.attr('label/text'), bdfs: n.fpgas.map((f) => f.getBdf()), fpgaLabels: n.fpgas.map((f) => f.cell.attr('label/text')) })));
+
+    check('names: default labels', JSON.stringify((await names())[0].fpgaLabels) === '["FPGA 0","FPGA 1"]' && (await names())[0].label === 'Node 00');
+    check('names: hostname via double click', await editName({ node: 0 }, 'fpga-0001') === null && (await names())[0].label === 'fpga-0001');
+    check('names: BDF is free text', await editName({ node: 0, fpga: 1 }, ':91') === null && (await names())[0].fpgaLabels[1] === ':91');
+    await page.click('text=Undo');
+    check('names: BDF via double click', await editName({ node: 0, fpga: 0 }, '0000:3b:00.0') === null && (await names())[0].fpgaLabels[0] === '0000:3b:00.0');
+    check('names: duplicate hostname rejected', (await editName({ node: 1 }, 'fpga-0001')).includes('invalid'));
+    await page.keyboard.press('Escape');
+    check('names: duplicate BDF in a node rejected', (await editName({ node: 0, fpga: 1 }, '0000:3b:00.0')).includes('invalid'));
+    await page.keyboard.press('Escape');
+    await editName({ node: 1 }, 'fpga-0002');
+    await editName({ node: 1, fpga: 1 }, '3b:00.1');
+
+    await page.click('text=Undo');
+    await page.waitForTimeout(50);
+    check('names: undo reverts a BDF edit', (await names())[1].fpgaLabels[1] === 'FPGA 1' && (await names())[1].bdfs[1] === '');
+    await page.click('text=Redo');
+    await page.waitForTimeout(50);
+    check('names: redo restores it', (await names())[1].bdfs[1] === '3b:00.1');
+    check('names: physical name is hostname:BDF', await page.evaluate(() =>
+        window.app.view.figures.data.find((f) => f.getIndex?.() === 0).fpgas[0].getPhysicalName()) === 'fpga-0001:0000:3b:00.0');
+
+    // layout details that the share link must keep
+    await page.evaluate(() => {
+        const app = window.app;
+        app.view.getLines().data[0].setColor('f3546a');
+        const node2 = app.view.figures.data.find((f) => f.getIndex?.() === 2);
+        node2.setPosition(900, 420);
+        node2.setOrientation('north');
+    });
+    await page.evaluate(() => {
+        const s = document.getElementById('connection_router');
+        s.value = 'manhattan';
+        s.dispatchEvent(new Event('change'));
+    });
+    const lbl = await page.evaluate(() => {
+        const wrap = document.getElementById('canvas-wrap');
+        const dt = new DataTransfer();
+        document.querySelector('#label').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+        const rect = wrap.getBoundingClientRect();
+        wrap.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: rect.left + 700, clientY: rect.top + 60 }));
+        const label = window.app.view.figures.data.find((f) => f.NAME === 'Label');
+        label.setText('rack 4');
+        label.setBackgroundColor('red');
+        return !!label;
+    });
+    check('names: label added', lbl);
+    await page.waitForTimeout(300);
+
+    const exportVal = await page.evaluate(() => document.getElementById('srunExportInput').value);
+    check('names: --fpgalink export stays logical', exportVal.includes('n00:acl0:ch0-n01:acl0:ch0') && !exportVal.includes('fpga-0001'), exportVal);
+    sharedUrl = await page.evaluate(() => document.getElementById('urlExportInput').value);
+    check('names: share URL is readable', /nodes=intel,\d+,\d+,east,fpga-0001,0000:3b:00.0;/.test(sharedUrl) && sharedUrl.includes('labels=') && sharedUrl.includes('rack%204'), sharedUrl);
+    const embedVal = await page.evaluate(() => document.getElementById('embedExportInput').value);
+    check('names: embed snippet', embedVal.startsWith('<iframe src="') && embedVal.includes('&amp;embed=1'), embedVal.slice(0, 80));
+    sharedState = sharedUrl.split('?')[1];
+
+    // keyboard delete renumbers, hostnames stay with their node
+    const pt = await header({ node: 0 });
+    await page.mouse.click(pt.x, pt.y);
+    await page.keyboard.press('Delete');
+    await page.waitForTimeout(100);
+    let n = await names();
+    check('delete key renumbers nodes', JSON.stringify(n.map((x) => x.name)) === '["n00","n01"]' && n[0].host === 'fpga-0002', JSON.stringify(n.map((x) => [x.name, x.host])));
+    const added = await page.evaluate(() => {
+        const wrap = document.getElementById('canvas-wrap');
+        const dt = new DataTransfer();
+        document.querySelector('#intel-node').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+        const rect = wrap.getBoundingClientRect();
+        wrap.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: rect.left + 1200, clientY: rect.top + 100 }));
+        return window.app.view.figures.data.filter((f) => f.NAME === 'NodeShape').map((f) => f.getName()).sort();
+    });
+    check('new node after delete gets a unique name', JSON.stringify(added) === '["n00","n01","n02"]', JSON.stringify(added));
+    await page.click('text=Undo');
+    await page.click('text=Undo');
+    await page.waitForTimeout(100);
+    n = await names();
+    check('undo restores deleted node and numbering', JSON.stringify(n.map((x) => [x.name, x.host])) === '[["n00","fpga-0001"],["n01","fpga-0002"],["n02",""]]', JSON.stringify(n.map((x) => [x.name, x.host])));
+    check('names: no errors', errors.length === 0, errors.join(' | '));
+    await page.close();
+}
+
+// --- 14. share link restores the full layout ---
+{
+    const url = sharedUrl.replace(/^https?:\/\/[^/]+/, 'http://localhost:' + PORT);
+    const { page, errors } = await newPage(url);
+    await page.waitForTimeout(300);
+    const state = (await page.evaluate(() => document.getElementById('urlExportInput').value)).split('?')[1];
+    check('config: state round-trips exactly', state === sharedState, state);
+    check('config: names, links, routing, label kept', await page.evaluate(() => {
+        const nodes = window.app.view.figures.data.filter((f) => f.NAME === 'NodeShape').sort((a, b) => a.getIndex() - b.getIndex());
+        const label = window.app.view.figures.data.find((f) => f.NAME === 'Label');
+        return nodes[0].getHostname() === 'fpga-0001' && nodes[0].fpgas[0].getBdf() === '0000:3b:00.0'
+            && nodes[1].fpgas[1].getBdf() === '3b:00.1' && nodes[2].getOrientation() === 'north'
+            && window.app.view.getLines().data.length === 3 && label.getText() === 'rack 4'
+            && document.getElementById('connection_router').value === 'manhattan';
+    }));
+    check('config: loopback restored', await page.evaluate(() => document.getElementById('srunExportInput').value.includes('n01:acl1:ch2-n01:acl1:ch2')));
+    check('config: load is not undoable', await page.evaluate(() => !window.app.view.getCommandStack().canUndo()));
+    check('config: no errors', errors.length === 0, errors.join(' | '));
+    await page.close();
+}
+
+// --- 14b. hand-written share link: default layout, encoded separators ---
+{
+    const q = 'nodes=intel,,,,host1,:91,:92;xilinx&labels=10,500,' + encodeURIComponent('a,b;c&d')
+        + '&links=n00:acl0:ch0-n01:acl2:ch1,blue;n00:acl1:ch3-n00:acl1:ch3,,direct';
+    const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?' + q);
+    const r = await page.evaluate(() => {
+        const v = window.app.view;
+        const nodes = v.figures.data.filter((f) => f.NAME === 'NodeShape').sort((a, b) => a.getIndex() - b.getIndex());
+        const lines = v.getLines().data;
+        return {
+            types: nodes.map((n) => n.getType()), host: nodes[0].getHostname(), bdfs: nodes[0].fpgas.map((f) => f.getBdf()),
+            label: v.figures.data.find((f) => f.NAME === 'Label').getText(),
+            edges: lines.length, routers: lines.map((l) => l.cell.getRouter().name).sort(),
+            colors: lines.map((l) => l.cell.attr('line/stroke').toLowerCase()).sort(),
+        };
+    });
+    check('hand-written link builds the topology', JSON.stringify(r) === JSON.stringify({
+        types: ['Intel', 'Xilinx'], host: 'host1', bdfs: [':91', ':92'], label: 'a,b;c&d',
+        edges: 2, routers: ['draw2d', 'normal'], colors: ['#00a8f0', '#b9dd69'],
+    }), JSON.stringify(r));
+    check('hand-written link: no errors', errors.length === 0, errors.join(' | '));
+    await page.close();
+}
+
+// --- 15. read-only embed view ---
+{
+    const url = sharedUrl.replace(/^https?:\/\/[^/]+/, 'http://localhost:' + PORT) + '&embed=1';
+    const { page, errors } = await newPage(url);
+    check('embed: sidebar and toolbar hidden', !(await page.locator('#navigation').isVisible()) && !(await page.locator('#toolbar').isVisible()));
+    const href = await page.getAttribute('a.open-editor', 'href');
+    check('embed: link to the editor without embed', href.includes('nodes=intel,') && href.includes(';') && !href.includes('embed'), href.slice(0, 80));
+    const fitted = await page.evaluate(() => {
+        const g = window.app.view.graph;
+        const b = g.getContentBBox();
+        const tl = g.localToClient(b.x, b.y), br = g.localToClient(b.x + b.width, b.y + b.height);
+        const wrap = document.getElementById('canvas-wrap').getBoundingClientRect();
+        return wrap.width === window.innerWidth && tl.x >= 0 && tl.y >= 0 && br.x <= window.innerWidth && br.y <= window.innerHeight;
+    });
+    check('embed: topology fits the frame', fitted);
+    const pt = await page.evaluate(() => {
+        const n = window.app.view.figures.data.find((f) => f.NAME === 'NodeShape');
+        const p = n.cell.position();
+        return window.app.view.graph.localToClient(p.x + 20, p.y + 10);
+    });
+    await page.mouse.click(pt.x, pt.y);
+    await page.mouse.dblclick(pt.x, pt.y);
+    check('embed: no selection or editing', await page.evaluate(() => window.app.view.selected.length === 0 && !document.querySelector('input.label-editor')));
+    check('embed: no errors', errors.length === 0, errors.join(' | '));
+    await page.close();
+}
+
+// --- 16. legacy import: index gaps and real hostnames ---
+{
+    const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent('--fpgalink=n00:acl0:ch0-n03:acl0:ch0') + '&node-type=intel');
+    const r = await page.evaluate(() => ({ nodes: window.app.view.figures.data.length, edges: window.app.view.getLines().data.length }));
+    check('import with index gap keeps node numbering', r.nodes === 4 && r.edges === 1, JSON.stringify(r));
+    check('index gap: no errors', errors.length === 0, errors.join(' | '));
+    await page.close();
+}
+{
+    const cmd = 'FPGALINK0=n2fpga03:acl1:ch0-n2fpga07:acl1:ch1 FPGALINK1=n2fpga07:acl0:ch0-n2fpga07:acl0:ch1';
+    const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent(cmd) + '&node-type=intel');
+    const hosts = await page.evaluate(() => window.app.view.figures.data.map((n) => n.getName() + '=' + n.getHostname()));
+    check('import of real hostnames sets node hostnames', JSON.stringify(hosts) === '["n00=n2fpga03","n01=n2fpga07"]', JSON.stringify(hosts));
+    check('hostname import: no errors', errors.length === 0, errors.join(' | '));
     await page.close();
 }
 

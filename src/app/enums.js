@@ -42,8 +42,7 @@ export const NodeTypeEnum = Object.freeze({
 
 // "0" -> "n00", "12" -> "n12"
 export function pad_node_name(num) {
-    var s = "0" + num;
-    return "n" + s.substr(s.length - 2);
+    return "n" + String(num).padStart(2, '0');
 }
 
 export function hexToRgb(hex) {

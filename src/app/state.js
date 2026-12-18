@@ -3,4 +3,5 @@
 export const app = {
   view: null,
   toolbar: null,
+  readOnly: false,
 };

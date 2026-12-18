@@ -24,7 +24,14 @@ For more detailed information about FPGA-to-FPGA networking, please refer to the
    - Click a node to open its overlay menu (rotate, delete, predefined connection options); click a connection to select it and delete it with the **✕** button or the **Delete** key.
    - Once your configuration is complete, use the following options to save or share it:
      - **Copy --fpgalink**: Generates a command for use with the `changeFPGAlinks` bash command to configure your FPGA setup.
-     - **Copy URL**: Copies a URL that links directly to your current configuration, allowing you to share or revisit it later.
+     - **Copy URL**: Copies a URL that restores the complete configuration (nodes, names, connections, colors, labels and layout), allowing you to share or revisit it later.
+     - **Copy Embed**: Copies an `<iframe>` snippet showing the configuration read-only, with a link to open it in the editor.
+
+
+- **Mapping to Physical FPGAs**:
+   - Double-click a node header to set its hostname, and an FPGA header to set its BDF (free text, e.g. `0000:3b:00.0` or `:91`). Together they name each FPGA uniquely as `hostname:BDF`.
+   - Hostnames must be unique, as must BDFs within a node. Clearing a field restores the default label (`Node 00`, `FPGA 0`).
+   - The `--fpgalink` export keeps the logical names (`n00:acl0:ch0`); the mapping is stored in the shared URL.
 
 
 - **Importing and Exporting Configurations**:
@@ -43,4 +50,10 @@ npm run smoke      # headless Playwright smoke test against dist/ (requires npm 
 ```
 
 To deploy as a static site (e.g. GitHub Pages), build and publish the contents of `dist/`; the app uses relative paths (`base: './'`), so it works from any sub-path. Example configurations live in `public/examples/` and can be loaded via URL, e.g. `index.html?import=-N%202%20--fpgalink%3Dpair&node-type=intel`.
+
+URL parameters:
+
+- `nodes`, `switches`, `labels`, `links`, `routing`: a full configuration as produced by **Copy URL**, readable and editable by hand, e.g. `?nodes=intel,,,,host1,:91,:92;intel&links=n00:acl0:ch0-n01:acl0:ch0,red`. The format is documented in `src/app/persist.js`.
+- `import`: an srun command or `--fpgalink` list, optionally with `node-type=intel|xilinx`.
+- `embed=1`: read-only view without sidebar and toolbar, fitted to the window.
 

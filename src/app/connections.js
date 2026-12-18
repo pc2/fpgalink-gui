@@ -227,11 +227,14 @@ export function initConnections(view) {
 
     const graph = view.graph;
 
-    graph.on('node:port:mousedown', ({ cell, port }) => onPortDragStart(cell, port));
+    graph.on('node:port:mousedown', ({ cell, port }) => {
+        if (!app.readOnly) onPortDragStart(cell, port);
+    });
     window.addEventListener('mouseup', () => onPortDragEnd());
 
     graph.on('edge:contextmenu', ({ e, edge }) => {
         e.preventDefault?.();
+        if (app.readOnly) return;
         const conn = view.edgeWrappers.get(edge);
         if (conn) showEdgeMenu(e, conn);
     });

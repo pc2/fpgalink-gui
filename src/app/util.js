@@ -1,6 +1,6 @@
 import { app } from './state.js';
 import { NodeShape, SwitchShape, Label } from './shapes.js';
-import { CommandAdd, CommandDelete } from './commands.js';
+import { CommandAdd, CommandDelete, CommandCollection } from './commands.js';
 
 export function generate_fpgalink_output(channel) {
     let fpgalink = "";
@@ -59,6 +59,30 @@ export function delete_connections(connections, canvas, addToStack = true) {
     }
 }
 
+// Deletes figures/connections as one undo step and closes the gaps in the
+// node and switch numbering.
+export function deleteFigures(figures) {
+    const command = new CommandCollection();
+    for (const f of figures) command.add(new CommandDelete(f));
+    command.add({ execute: renumberFigures });
+    app.view.getCommandStack().execute(command);
+}
+
+function renumberFigures() {
+    const figures = app.view.figures.data;
+    figures.filter((f) => f instanceof NodeShape)
+        .sort((a, b) => a.getIndex() - b.getIndex())
+        .forEach((node, i) => {
+            if (node.getIndex() !== i) node.setIndex(i);
+        });
+    const switchNumber = (s) => parseInt(s.getText().split(" ")[2]);
+    figures.filter((f) => f instanceof SwitchShape)
+        .sort((a, b) => switchNumber(a) - switchNumber(b))
+        .forEach((s, i) => {
+            if (switchNumber(s) !== i) s.setText("Ethernet Switch " + String(i).padStart(2, '0'));
+        });
+}
+
 export function connectBasedOnConfig(nodes, config, eth_switch) {
     const nodeType = nodes[0].getType();
     const nbOfFPGAs = nodeType == "Intel" ? 2 : 3;
@@ -93,8 +117,7 @@ export function createNodes(type, shape, x, y) {
 
     switch (type) {
         case "node-intel": {
-            const node = new NodeShape({ orientation: shape });
-            node.setName(view.getNodeNameNew());
+            const node = new NodeShape({ orientation: shape, index: view.getNextNodeIndex() });
             node.addFPGA("acl0", 4);
             node.addFPGA("acl1", 4);
             view.getCommandStack().execute(new CommandAdd(view, node, x, y));
@@ -102,8 +125,7 @@ export function createNodes(type, shape, x, y) {
             break;
         }
         case "node-xilinx": {
-            const node = new NodeShape({ orientation: shape });
-            node.setName(view.getNodeNameNew());
+            const node = new NodeShape({ orientation: shape, index: view.getNextNodeIndex() });
             node.addFPGA("acl0", 2);
             node.addFPGA("acl1", 2);
             node.addFPGA("acl2", 2);

@@ -182,6 +182,50 @@ input {
   color: #333;
 }
 
+.label-editor.invalid {
+  border-color: #e53935;
+  outline: 2px solid rgba(229, 57, 53, 0.3);
+}
+
+/* read-only embed view (?embed=1) */
+#container.embed {
+  grid-template-columns: 1fr;
+}
+
+body.embed #navigation,
+body.embed #divider,
+body.embed #toolbar,
+body.embed .port-body {
+  display: none;
+}
+
+body.embed #canvas-wrap {
+  overflow: hidden;
+}
+
+body.embed #canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.open-editor {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  z-index: 2000;
+  padding: 4px 10px;
+  font: 12px sans-serif;
+  color: #1F96FF;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #c6c6c6;
+  border-radius: 4px;
+  text-decoration: none;
+}
+
+.open-editor:hover {
+  border-color: #1F96FF;
+}
+
 /* plain button styling (replaces jquery-ui .button()) */
 button {
   background: #f8f8f8;

@@ -1,5 +1,5 @@
 import { Graph, Node } from '@antv/x6';
-import { OrientationEnum } from './enums.js';
+import { OrientationEnum, pad_node_name } from './enums.js';
 import { Port, FigureSet } from './view.js';
 import { app } from './state.js';
 
@@ -37,7 +37,7 @@ Graph.registerNode('fpga-node', {
         body: { fill: '#dbddde', stroke: '#1b1b1b', strokeWidth: 2, rx: 3, ry: 3, refWidth: '100%', refHeight: '100%' },
         labelBg: { fill: '#1F96FF', stroke: '#1b1b1b', strokeWidth: 1, rx: 3, ry: 3, width: 0, height: NODE_LABEL_H, x: 0, y: 0 },
         // refX/refY null: the inherited standard-shape defaults would center the text via a transform.
-        label: { x: 0, y: NODE_LABEL_H / 2, refX: null, refY: null, textAnchor: 'middle', dominantBaseline: 'central', fontSize: 12, fontWeight: 'bold', fill: '#000000' },
+        label: { x: 0, y: NODE_LABEL_H / 2, refX: null, refY: null, textAnchor: 'middle', dominantBaseline: 'central', fontSize: 12, fontWeight: 'bold', fill: '#000000', style: { cursor: 'text' } },
     },
     ports: { groups: { main: PORT_GROUP }, items: [] },
 }, true);
@@ -52,7 +52,7 @@ Graph.registerNode('fpga', {
     attrs: {
         body: { fill: '#dbddde', stroke: '#303030', strokeWidth: 1, rx: 3, ry: 3, refWidth: '100%', refHeight: '100%' },
         labelBg: { fill: '#f7f7f7', stroke: 'none', width: 0, height: FPGA_LABEL_H, x: 0, y: 0 },
-        label: { x: 0, y: FPGA_LABEL_H / 2, refX: null, refY: null, textAnchor: 'middle', dominantBaseline: 'central', fontSize: 12, fill: '#4a4a4a' },
+        label: { x: 0, y: FPGA_LABEL_H / 2, refX: null, refY: null, textAnchor: 'middle', dominantBaseline: 'central', fontSize: 12, fill: '#4a4a4a', style: { cursor: 'text' } },
     },
     ports: { groups: { main: PORT_GROUP }, items: [] },
 }, true);
@@ -154,6 +154,7 @@ export class FigureBase {
 
     attach(view) {
         view.cellWrappers.set(this.cell, this);
+        view.wrappersById.set(this.cell.id, this);
         for (const cw of this.childWrappers.values()) cw.attach(view);
         for (const p of this.allPorts()) {
             view.portWrappers.set(`${p.owner.cell.id}|${p.id}`, p);
@@ -288,14 +289,15 @@ function channelPortArgs(orientation) {
 
 // White rectangle: FPGA label + row/column of channel pairs.
 export class FPGAShape extends FigureBase {
-    constructor({ name, orientation, channelsCount, parentNode }) {
+    constructor({ index, orientation, channelsCount, parentNode }) {
         const cell = Node.create({ shape: 'fpga', width: CH_W, height: FPGA_LABEL_H + channelsCount * CH_H });
         super(cell, 'FPGAShape', 'FPGAShape');
         this.parentNode = parentNode;
         this.orientation = orientation;
         this.channels = [];
 
-        cell.attr('label/text', name);
+        cell.setData({ index, bdf: '' });
+        this.updateLabel();
         for (let i = 0; i < channelsCount; i++) this.addChannel(i);
         this.layout();
 
@@ -351,6 +353,7 @@ export class FPGAShape extends FigureBase {
         const labelAtBottom = this.orientation == OrientationEnum.south;
         this.cell.attr('labelBg', { x: 0, y: labelAtBottom ? h - FPGA_LABEL_H : 0, width: w, height: FPGA_LABEL_H });
         this.cell.attr('label', { x: w / 2, y: (labelAtBottom ? h - FPGA_LABEL_H : 0) + FPGA_LABEL_H / 2 });
+        this.cell.attr('label/textWrap', { width: w - 6, height: FPGA_LABEL_H, ellipsis: true });
         for (let i = 0; i < n; i++) this.positionChannel(i);
     }
 
@@ -361,8 +364,22 @@ export class FPGAShape extends FigureBase {
         return this.channels[num];
     }
 
-    setName(name) { this.cell.attr('label/text', name); return this; }
-    getName() { return "acl" + this.cell.attr('label/text').substring(5); }
+    getIndex() { return this.cell.getData().index; }
+    getName() { return "acl" + this.getIndex(); }
+    getBdf() { return this.cell.getData().bdf || ''; }
+    setBdf(bdf) {
+        this.cell.setData({ bdf });
+        this.updateLabel();
+    }
+    // hostname:BDF of the physical FPGA, or '' while unmapped
+    getPhysicalName() {
+        const host = this.parentNode?.getHostname();
+        const bdf = this.getBdf();
+        return host && bdf ? `${host}:${bdf}` : '';
+    }
+    updateLabel() {
+        this.cell.attr('label/text', this.getBdf() || "FPGA " + this.getIndex());
+    }
     getNode() { return this.parentNode; }
     getOrientation() { return this.orientation; }
     setOrientation(o) {
@@ -374,17 +391,19 @@ export class FPGAShape extends FigureBase {
 
 // Blue-headed node containing 2 (Intel) or 3 (Xilinx) FPGAs.
 export class NodeShape extends FigureBase {
-    constructor({ orientation = OrientationEnum.east } = {}) {
+    constructor({ orientation = OrientationEnum.east, index = 0 } = {}) {
         const cell = Node.create({ shape: 'fpga-node', width: CH_W, height: NODE_LABEL_H });
         super(cell, 'NodeShape', 'NodeShape');
         this.orientation = orientation;
         this.fpgas = [];
+        cell.setData({ index, hostname: '' });
+        this.updateLabel();
         this.layout();
     }
 
     addFPGA(string_acl, channelsCount) {
         const fpga = new FPGAShape({
-            name: "FPGA " + string_acl.substring(3),
+            index: parseInt(string_acl.substring(3)),
             orientation: this.orientation,
             channelsCount,
             parentNode: this,
@@ -425,6 +444,7 @@ export class NodeShape extends FigureBase {
         const labelAtBottom = this.orientation == OrientationEnum.south;
         this.cell.attr('labelBg', { x: 0, y: labelAtBottom ? h - NODE_LABEL_H : 0, width: w, height: NODE_LABEL_H });
         this.cell.attr('label', { x: w / 2, y: (labelAtBottom ? h - NODE_LABEL_H : 0) + NODE_LABEL_H / 2 });
+        this.cell.attr('label/textWrap', { width: w - 6, height: NODE_LABEL_H, ellipsis: true });
         const np = this.cell.position();
         this.fpgas.forEach((fpga, i) => {
             fpga.cell.position(np.x + positions[i][0], np.y + positions[i][1]);
@@ -461,14 +481,20 @@ export class NodeShape extends FigureBase {
         return this.fpgas[parseInt(string_acl.substring(3))];
     }
 
-    setName(name) { this.cell.attr('label/text', name); return this; }
-    getName() { return "n" + this.cell.attr('label/text').substring(5); }
-    getLabel() {
-        const cell = this.cell;
-        return {
-            getText: () => cell.attr('label/text'),
-            setText: (t) => cell.attr('label/text', t),
-        };
+    getIndex() { return this.cell.getData().index; }
+    setIndex(index) {
+        this.cell.setData({ index });
+        this.updateLabel();
+        return this;
+    }
+    getName() { return pad_node_name(this.getIndex()); }
+    getHostname() { return this.cell.getData().hostname || ''; }
+    setHostname(hostname) {
+        this.cell.setData({ hostname });
+        this.updateLabel();
+    }
+    updateLabel() {
+        this.cell.attr('label/text', this.getHostname() || "Node " + this.getName().substring(1));
     }
 }
 

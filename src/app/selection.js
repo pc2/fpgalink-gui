@@ -1,8 +1,7 @@
 import { app } from './state.js';
-import { NodeShape, SwitchShape, Label } from './shapes.js';
+import { NodeShape, Label } from './shapes.js';
 import { OrientationEnum } from './enums.js';
-import { CommandDelete, CommandCollection } from './commands.js';
-import { delete_connections, connectBasedOnConfig, openCustomMenu } from './util.js';
+import { delete_connections, connectBasedOnConfig, openCustomMenu, deleteFigures } from './util.js';
 
 // Floating toolbar shown on the selected figure (delete / rotate / options),
 // replacing draw2d's SelectionMenuPolicy overlay.
@@ -93,39 +92,7 @@ export class OverlayMenu {
     }
 
     deleteFigure() {
-        const figure = this.figure;
-        if (!figure) return;
-        const view = app.view;
-
-        const command = new CommandCollection();
-        command.add(new CommandDelete(figure));
-
-        // renumber remaining nodes / switches
-        if (figure instanceof NodeShape) {
-            const num_to_delete = parseInt(figure.getName().substring(1));
-            for (const node of view.getFigures().data) {
-                if (node.NAME != "NodeShape") continue;
-                const nodeNum = parseInt(node.getName().substring(1));
-                if (num_to_delete < nodeNum) {
-                    const newnum = nodeNum - 1;
-                    const newname = "Node " + (newnum < 10 ? "0" : "") + newnum;
-                    command.add({ execute: () => node.setName(newname) });
-                }
-            }
-        } else if (figure instanceof SwitchShape) {
-            const num_to_delete = parseInt(figure.getText().split(" ")[2]);
-            for (const ethSwitch of view.getFigures().data) {
-                if (ethSwitch.NAME != "SwitchShape") continue;
-                const ethSwitchNum = parseInt(ethSwitch.getText().split(" ")[2]);
-                if (num_to_delete < ethSwitchNum) {
-                    const newnum = ethSwitchNum - 1;
-                    const newname = "Ethernet Switch " + (newnum < 10 ? "0" : "") + newnum;
-                    command.add({ execute: () => ethSwitch.setText(newname) });
-                }
-            }
-        }
-
-        view.getCommandStack().execute(command);
+        if (this.figure) deleteFigures([this.figure]);
     }
 
     openOptions(ev) {

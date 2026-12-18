@@ -53,6 +53,7 @@ export class View {
         this.cellWrappers = new Map();    // X6 cell -> figure/connection wrapper
         this.portWrappers = new Map();    // `${cell.id}|${portId}` -> Port
         this.edgeWrappers = new Map();    // X6 edge cell -> HoverConnection wrapper
+        this.wrappersById = new Map();    // cell id -> wrapper, survives undo/redo
         this.selected = [];
         this.gridEnabled = true;
         this.wrapEdge = (cell) => cell;   // set by connections.js
@@ -65,7 +66,7 @@ export class View {
             // synchronous rendering keeps tests and export updates deterministic
             async: false,
             grid: { size: 10, visible: true, type: 'dot', args: { color: '#e0e0e0' } },
-            interacting: (cellView) => ({
+            interacting: (cellView) => (app.readOnly ? false : {
                 nodeMovable: !cellView.cell.getParent(),
             }),
             connecting: {
@@ -114,6 +115,7 @@ export class View {
         this.commandStack = new CommandStackFacade(this);
 
         this.graph.on('cell:added', ({ cell }) => this.onCellAdded(cell));
+        this.graph.on('cell:changed', () => app.hooks?.cellChanged());
         this.graph.on('cell:removed', ({ cell }) => this.onCellRemoved(cell));
         this.graph.on('edge:connected', ({ edge }) => {
             const w = this.edgeWrappers.get(edge);
@@ -137,13 +139,28 @@ export class View {
         });
     }
 
+    // Undo/redo re-creates removed cells from JSON with their old id: point
+    // the existing wrapper at the new cell object.
+    rebindWrapper(cell, map) {
+        let w = map.get(cell);
+        if (!w) {
+            w = this.wrappersById.get(cell.id);
+            if (w) {
+                w.cell = cell;
+                map.set(cell, w);
+            }
+        }
+        return w;
+    }
+
     onCellAdded(cell) {
         if (cell.isEdge()) {
-            let w = this.edgeWrappers.get(cell);
+            let w = this.rebindWrapper(cell, this.edgeWrappers);
             if (!w) {
                 w = this.wrapEdge(cell);
                 this.edgeWrappers.set(cell, w);
             }
+            this.wrappersById.set(cell.id, w);
             if (!this.lines.data.includes(w)) this.lines.data.push(w);
             this.graph.findView(cell)?.addClass('draw2d_connection');
             this.registerEdgePorts(cell, w, +1);
@@ -151,7 +168,7 @@ export class View {
             // during an interactive drag also lands here; the hook fires on
             // the real 'edge:connected' event (drop on a valid target)
         } else {
-            const w = this.cellWrappers.get(cell);
+            const w = this.rebindWrapper(cell, this.cellWrappers);
             // only top-level figures are listed in getFigures(); children are
             // embedded after being added, so decide via the wrapper, not the
             // cell's parent prop
@@ -254,6 +271,7 @@ export class View {
 
     // Selection (replaces draw2d SelectionPolicy + the "select" event).
     onCellClick(cell, e) {
+        if (app.readOnly) return;
         let w = this.cellWrappers.get(cell) || this.edgeWrappers.get(cell);
         if (!w) return;
         // clicks on embedded children (fpga/channel) select the top-level figure
@@ -302,9 +320,8 @@ export class View {
     getLines() { return this.lines; }
     getCommandStack() { return this.commandStack; }
 
-    getNodeNameNew() {
-        const numnodes = this.figures.data.filter((f) => f.NAME === 'NodeShape').length;
-        return "Node " + (numnodes < 10 ? "0" : "") + numnodes;
+    getNextNodeIndex() {
+        return this.figures.data.filter((f) => f.NAME === 'NodeShape').length;
     }
 
     getSwitchNameNew() {

@@ -6,19 +6,25 @@ import { app } from './app/state.js';
 import { Application } from './app/application.js';
 import { NodeTypeEnum } from './app/enums.js';
 import { initConnections, ROUTINGS } from './app/connections.js';
-import { CommandAttr, CommandCollection, CommandDelete } from './app/commands.js';
+import { CommandAttr, CommandCollection } from './app/commands.js';
 import {
     createNodes, generate_fpgalink_output, checkIfTorusView,
     checkCorrectTorusConfig, createCustomTopology, showModal, closeModal,
+    deleteFigures,
 } from './app/util.js';
+import { serializeState, applyState, encodeState, decodeState, hasState, shareUrl } from './app/persist.js';
+import { initEditing } from './app/editing.js';
 
 document.addEventListener("DOMContentLoaded", function () {
+    const params = new URLSearchParams(window.location.search);
+    app.readOnly = params.get('embed') === '1';
+
     app.application = new Application();
     window.app = app; // the original code used a global `app`; keep it for debugging
     initConnections(app.view);
+    initEditing(app.view);
 
-    // Grid (snap) enabled by default.
-    app.view.setGridEnabled(true);
+    app.view.setGridEnabled(!app.readOnly);
 
     // Produce export text into the input fields whenever the canvas changes.
     function updateExports() {
@@ -39,49 +45,59 @@ document.addEventListener("DOMContentLoaded", function () {
 
         app.toolbar.srunExportInput.value = srun_export;
 
-        const importURL = "https://pc2.github.io/fpgalink-gui/index.html?import="
-            + encodeURIComponent(srun_export);
-        app.toolbar.urlExportInput.value = importURL;
+        const query = encodeState(serializeState());
+        app.toolbar.urlExportInput.value = shareUrl(query);
+        const embedSrc = shareUrl(query, { embed: true }).replaceAll('&', '&amp;');
+        app.toolbar.embedExportInput.value = `<iframe src="${embedSrc}" width="800" height="600" style="border: 0"></iframe>`;
     }
     let exportTimer = null;
     app.hooks.cellChanged = () => {
         clearTimeout(exportTimer);
-        exportTimer = setTimeout(updateExports, 30);
+        exportTimer = setTimeout(updateExports, 100);
     };
-    updateExports();
+    app.hooks.cellChanged();
 
-    // Read srun command from the URL ?import= parameter.
+    // ?nodes=&links=... restores a shared layout, ?import= builds one from an srun command.
     let srun_cmd = "";
-    try {
-        const get_decoded = decodeURI(window.location.search);
-        const urlParams = new URLSearchParams(get_decoded);
+    if (hasState(window.location.search)) {
+        try {
+            applyState(decodeState(window.location.search));
+        } catch (e) {
+            console.error(e);
+            alert("error loading the configuration from the link.");
+        }
+    } else {
+        try {
+            const get_decoded = decodeURI(window.location.search);
+            const urlParams = new URLSearchParams(get_decoded);
 
-        if (urlParams.has('import')) {
-            srun_cmd = urlParams.get('import');
-            // special case: replace eth with eth00
-            srun_cmd = srun_cmd.replace(/eth(?!\d{2})/g, 'eth00');
+            if (urlParams.has('import')) {
+                srun_cmd = urlParams.get('import');
+                // special case: replace eth with eth00
+                srun_cmd = srun_cmd.replace(/eth(?!\d{2})/g, 'eth00');
 
-            let get_node_type = "";
-            if (urlParams.has('node-type') &&
-                (urlParams.get('node-type') == NodeTypeEnum.intel ||
-                    urlParams.get('node-type') == NodeTypeEnum.xilinx)) {
-                get_node_type = urlParams.get('node-type');
-            } else {
-                // heuristic: acl2 -> Xilinx, ch2/ch3 -> Intel
-                if (srun_cmd.indexOf("acl2") > -1) get_node_type = NodeTypeEnum.xilinx;
-                if (srun_cmd.indexOf("ch2") > -1 || srun_cmd.indexOf("ch3") > -1) get_node_type = NodeTypeEnum.intel;
-                if (get_node_type == "") {
-                    document.getElementById("prompt-node-type").showModal();
+                let get_node_type = "";
+                if (urlParams.has('node-type') &&
+                    (urlParams.get('node-type') == NodeTypeEnum.intel ||
+                        urlParams.get('node-type') == NodeTypeEnum.xilinx)) {
+                    get_node_type = urlParams.get('node-type');
+                } else {
+                    // heuristic: acl2 -> Xilinx, ch2/ch3 -> Intel
+                    if (srun_cmd.indexOf("acl2") > -1) get_node_type = NodeTypeEnum.xilinx;
+                    if (srun_cmd.indexOf("ch2") > -1 || srun_cmd.indexOf("ch3") > -1) get_node_type = NodeTypeEnum.intel;
+                    if (get_node_type == "") {
+                        document.getElementById("prompt-node-type").showModal();
+                    }
+                }
+
+                if (get_node_type != "") {
+                    app.toolbar.srunApply(srun_cmd, get_node_type);
                 }
             }
-
-            if (get_node_type != "") {
-                app.toolbar.srunApply(srun_cmd, get_node_type);
-            }
+        } catch (e) {
+            console.log(e);
+            alert("error parsing srun command from GET request.");
         }
-    } catch (e) {
-        console.log(e);
-        alert("error parsing srun command from GET request.");
     }
 
     document.getElementById("prompt-node-type-intel").addEventListener("click", () => {
@@ -163,9 +179,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const selected = app.view.selected;
         if (!selected.length) return;
         event.preventDefault();
-        const command = new CommandCollection();
-        for (const w of [...selected]) command.add(new CommandDelete(w));
-        app.view.getCommandStack().execute(command);
+        deleteFigures([...selected]);
     });
 
     // Drag & drop from the palette onto the canvas
@@ -190,38 +204,35 @@ document.addEventListener("DOMContentLoaded", function () {
         createNodes(type, paletteEl?.dataset.shape, p.x, p.y);
     });
 
-    // Inplace editing of labels on double click
-    app.view.graph.on('node:dblclick', ({ cell }) => {
-        const wrapper = app.view.cellWrappers.get(cell);
-        if (!wrapper || wrapper.NAME !== 'Label') return;
-        const graph = app.view.graph;
-        const bbox = cell.getBBox();
-        const tl = graph.localToClient(bbox.x, bbox.y);
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'label-editor';
-        input.value = wrapper.getText();
-        input.style.left = tl.x + 'px';
-        input.style.top = tl.y + 'px';
-        input.style.width = Math.max(60, bbox.width) + 'px';
-        input.style.height = bbox.height + 'px';
-        document.body.appendChild(input);
-        input.focus();
-        input.select();
-        const commit = () => {
-            wrapper.setText(input.value);
-            input.remove();
-        };
-        input.addEventListener('blur', commit);
-        input.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Enter') commit();
-            if (ev.key === 'Escape') input.remove();
-        });
-    });
+    if (app.readOnly) initEmbedView();
 
     // If ?tutorial= is set, load the tutorial
-    const params = new URLSearchParams(window.location.search);
     if (params.has('tutorial')) {
         import('./app/tutorial.js');
     }
 });
+
+// Read-only viewer for iframes: canvas only, fitted to the frame, with a link
+// to the editable view.
+function initEmbedView() {
+    document.body.classList.add('embed');
+
+    // rebuilt by hand: URLSearchParams would re-encode the share-link separators
+    const query = window.location.search.substring(1).split('&').filter((p) => p !== 'embed=1').join('&');
+    const link = document.createElement('a');
+    link.className = 'open-editor';
+    link.href = window.location.pathname + (query ? '?' + query : '');
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = 'Open in editor';
+    document.body.appendChild(link);
+
+    const graph = app.view.graph;
+    const wrap = document.getElementById('canvas-wrap');
+    const fit = () => {
+        graph.resize(wrap.clientWidth, wrap.clientHeight);
+        graph.zoomToFit({ padding: 20, maxScale: 1 });
+    };
+    fit();
+    window.addEventListener('resize', fit);
+}
