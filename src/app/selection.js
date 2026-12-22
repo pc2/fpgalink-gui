@@ -33,18 +33,8 @@ export class OverlayMenu {
         document.body.appendChild(this.el);
 
         this.deleteBtn.addEventListener('click', () => this.deleteFigure());
-        this.rotateLeftBtn.addEventListener('click', () => {
-            if (this.figure?.setOrientation) {
-                this.figure.setOrientation(OrientationEnum.next(this.figure.getOrientation()));
-                this.positionFor(this.figure);
-            }
-        });
-        this.rotateRightBtn.addEventListener('click', () => {
-            if (this.figure?.setOrientation) {
-                this.figure.setOrientation(OrientationEnum.prev(this.figure.getOrientation()));
-                this.positionFor(this.figure);
-            }
-        });
+        this.rotateLeftBtn.addEventListener('click', () => this.rotate(OrientationEnum.next));
+        this.rotateRightBtn.addEventListener('click', () => this.rotate(OrientationEnum.prev));
         this.optionsBtn.addEventListener('click', (ev) => this.openOptions(ev));
     }
 
@@ -91,8 +81,57 @@ export class OverlayMenu {
         this.figure = null;
     }
 
+    // the whole selection if the overlay's figure is part of it
+    targets() {
+        if (!this.figure) return [];
+        return app.view.selected.includes(this.figure) ? [...app.view.selected] : [this.figure];
+    }
+
+    // A single figure turns in place; a group turns as a whole, keeping its
+    // arrangement and its top-left corner. One undo step.
+    rotate(step) {
+        const view = app.view;
+        const targets = this.targets().filter((f) => f.setOrientation);
+        if (!targets.length) return;
+        const centerOf = (f) => {
+            const b = f.cell.getBBox();
+            return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        };
+        const bounds = () => {
+            const boxes = targets.map((f) => f.cell.getBBox());
+            return {
+                left: Math.min(...boxes.map((b) => b.x)), top: Math.min(...boxes.map((b) => b.y)),
+                right: Math.max(...boxes.map((b) => b.x + b.width)), bottom: Math.max(...boxes.map((b) => b.y + b.height)),
+            };
+        };
+        const before = bounds();
+        const g = { x: (before.left + before.right) / 2, y: (before.top + before.bottom) / 2 };
+        // "next" orientation turns counterclockwise on screen
+        const ccw = step === OrientationEnum.next;
+        const snap = (v) => (view.gridEnabled ? Math.round(v / 10) * 10 : v);
+
+        view.graph.startBatch('command');
+        for (const f of targets) {
+            const c = centerOf(f);
+            f.setOrientation(step(f.getOrientation()));
+            if (targets.length < 2) continue;
+            const dx = c.x - g.x, dy = c.y - g.y;
+            const target = ccw ? { x: g.x + dy, y: g.y - dx } : { x: g.x - dy, y: g.y + dx };
+            const now = centerOf(f);
+            const pos = f.cell.position();
+            f.cell.translate(snap(pos.x + target.x - now.x) - pos.x, snap(pos.y + target.y - now.y) - pos.y);
+        }
+        if (targets.length > 1) {
+            const after = bounds();
+            for (const f of targets) f.cell.translate(before.left - after.left, before.top - after.top);
+        }
+        view.graph.stopBatch('command');
+        this.positionFor(this.figure);
+    }
+
     deleteFigure() {
-        if (this.figure) deleteFigures([this.figure]);
+        const targets = this.targets();
+        if (targets.length) deleteFigures(targets);
     }
 
     openOptions(ev) {

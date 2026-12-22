@@ -443,3 +443,11 @@ body.wide-driver-popup .driver-popover {
   flex-direction: column;
   gap: 6px;
 }
+
+.rubberband {
+  position: fixed;
+  z-index: 1500;
+  border: 1px dashed #2c70ff;
+  background: rgba(44, 112, 255, 0.08);
+  pointer-events: none;
+}

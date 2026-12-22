@@ -25,6 +25,7 @@ For more detailed information about FPGA-to-FPGA networking, please refer to the
 - **Editing and Configuring**:
    - Utilize the **Undo** and **Redo** buttons at the top left corner to adjust your design as needed.
    - Click a node to open its overlay menu (rotate, delete, predefined connection options); click a connection to select it and delete it with the **✕** button or the **Delete** key.
+   - Drag a box on the empty canvas to select several nodes, switches and labels (hold **Shift**, **Ctrl** or **Cmd** to add to the selection). Dragging any selected element moves the whole selection; the rotate and **✕** buttons act on all selected elements, and a rotated group keeps its arrangement and its top-left corner.
    - Once your configuration is complete, use the following options to save or share it:
      - **Copy --fpgalink**: Generates a command for use with the `changeFPGAlinks` bash command to configure your FPGA setup.
      - **Copy URL**: Copies a URL that restores the complete configuration (nodes, names, connections, colors, labels and layout), allowing you to share or revisit it later.

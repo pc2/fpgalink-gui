@@ -708,6 +708,75 @@ let sharedState = null;
     await page.close();
 }
 
+// --- 19. box selection, group move, group rotate ---
+{
+    const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent('-N 3 --fpgalink=n00:acl0:ch0-n01:acl0:ch0') + '&node-type=intel');
+    const toClient = (x, y) => page.evaluate(([x, y]) => window.app.view.graph.localToClient(x, y), [x, y]);
+    const state = () => page.evaluate(() => window.app.view.figures.data.map((n) => ({
+        name: n.getName(), pos: n.cell.position(), fpga: n.fpgas[1].cell.position(),
+        orient: n.getOrientation(), drawn: n.cell.getSize().width > n.cell.getSize().height ? 'h' : 'v',
+    })));
+    const rubberband = async (from, to, mods = []) => {
+        const a = await toClient(...from), b = await toClient(...to);
+        for (const m of mods) await page.keyboard.down(m);
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        await page.mouse.move(b.x, b.y, { steps: 6 });
+        await page.mouse.up();
+        for (const m of mods) await page.keyboard.up(m);
+    };
+    const selected = () => page.evaluate(() => window.app.view.selected.map((w) => w.getName()).sort().join());
+
+    const before = await state();
+    await rubberband([5, 5], [750, 60]);
+    check('box selects the nodes it touches', await selected() === 'n00,n01', await selected());
+
+    // drag n00 by its header: n01 follows, n02 stays
+    const h = await toClient(before[0].pos.x + 50, before[0].pos.y + 10);
+    await page.mouse.move(h.x, h.y);
+    await page.mouse.down();
+    await page.mouse.move(h.x + 100, h.y + 50, { steps: 8 });
+    await page.mouse.up();
+    let after = await state();
+    const d = (i, k = 'pos') => ({ dx: after[i][k].x - before[i][k].x, dy: after[i][k].y - before[i][k].y });
+    check('group move: selected nodes and their FPGAs move together',
+        d(0).dx === 100 && d(0).dy === 50 && d(1).dx === 100 && d(1).dy === 50 && d(1, 'fpga').dx === 100 && d(1, 'fpga').dy === 50,
+        JSON.stringify([d(0), d(1), d(1, 'fpga')]));
+    check('group move: unselected node stays', d(2).dx === 0 && d(2).dy === 0);
+    check('group move keeps the selection', await selected() === 'n00,n01');
+    await page.click('text=Undo');
+    after = await state();
+    check('group move is one undo step', d(0).dx === 0 && d(1).dx === 0 && d(1, 'fpga').dx === 0, JSON.stringify([d(0), d(1)]));
+
+    // rotate both in place, undo restores orientation state
+    await rubberband([5, 5], [750, 60]);
+    await page.click('.overlayMenu .overlayMenuRotateLeft');
+    after = await state();
+    check('group rotate turns all selected nodes', after[0].orient === 'south' && after[1].orient === 'north' && after[2].orient === 'east' && after[0].drawn === 'h' && after[1].drawn === 'h',
+        JSON.stringify(after.map((n) => n.orient + n.drawn)));
+    const boxes = await page.evaluate(() => window.app.view.figures.data.slice(0, 2).map((n) => n.cell.getBBox()));
+    const overlap = boxes[0].x < boxes[1].x + boxes[1].width && boxes[1].x < boxes[0].x + boxes[0].width
+        && boxes[0].y < boxes[1].y + boxes[1].height && boxes[1].y < boxes[0].y + boxes[0].height;
+    // n00 was left of n01; turning counterclockwise puts it below
+    const corner = { x: Math.min(boxes[0].x, boxes[1].x), y: Math.min(boxes[0].y, boxes[1].y) };
+    check('group rotate keeps the arrangement without overlap', !overlap && boxes[0].y > boxes[1].y, JSON.stringify(boxes));
+    check('group rotate keeps the top-left corner', corner.x === before[0].pos.x && corner.y === before[0].pos.y, JSON.stringify(corner));
+    await page.click('text=Undo');
+    after = await state();
+    check('undo of group rotate restores orientation and position', after[0].orient === 'east' && after[1].orient === 'west' && after[0].drawn === 'v' && after[1].drawn === 'v'
+        && d(0).dx === 0 && d(0).dy === 0 && d(1).dx === 0 && d(1).dy === 0,
+        JSON.stringify(after.map((n) => n.orient + n.drawn)));
+
+    // shift adds to the selection, overlay delete removes all selected
+    await rubberband([5, 5], [750, 60]);
+    await rubberband([5, before[2].pos.y + 20], [60, before[2].pos.y + 40], ['Shift']);
+    check('shift+box adds to the selection', await selected() === 'n00,n01,n02', await selected());
+    await page.click('.overlayMenu .overlayMenuDeleteItem');
+    check('overlay delete removes the whole selection', await page.evaluate(() => window.app.view.figures.data.length) === 0);
+    check('box selection: no errors', errors.length === 0, errors.join(' | '));
+    await page.close();
+}
+
 await browser.close();
 server.close();
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);

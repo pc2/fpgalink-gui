@@ -195,6 +195,10 @@ export class FigureBase {
         return p;
     }
 
+    // kept in cell data so undo/redo restores it
+    get orientation() { return this.cell.getData()?.orientation; }
+    set orientation(o) { this.cell.setData({ orientation: o }); }
+
     getHybridPort(i) { return this.hybridPorts.data[i]; }
     getPorts() { return this.hybridPorts; }
     getCanvas() { return app.view; }

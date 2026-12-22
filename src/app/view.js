@@ -126,15 +126,18 @@ export class View {
         });
         this.graph.on('node:click', ({ cell, e }) => this.onCellClick(cell, e));
         this.graph.on('edge:click', ({ cell, e }) => this.onCellClick(cell, e));
-        this.graph.on('blank:mousedown', () => this.clearSelection());
+        this.graph.on('blank:mousedown', ({ e }) => this.startRubberband(e));
+        this.graph.on('node:mousedown', ({ node }) => this.startGroupDrag(node));
         this.graph.on('node:moving', ({ node }) => {
             if (this.gridEnabled) {
                 const p = node.position();
                 node.position(Math.round(p.x / 10) * 10, Math.round(p.y / 10) * 10);
             }
+            this.moveGroup(node);
             app.overlay?.positionFor(this.cellWrappers.get(node));
         });
         this.graph.on('node:moved', ({ node }) => {
+            this.groupDrag = null;
             app.overlay?.positionFor(this.cellWrappers.get(node));
         });
     }
@@ -283,6 +286,69 @@ export class View {
             this.clearSelection();
             this.select(w);
         }
+    }
+
+    // Dragging a selected figure moves the whole selection along.
+    startGroupDrag(cell) {
+        const w = this.cellWrappers.get(cell);
+        this.groupDrag = null;
+        if (!w || w.parentWrapper || !this.selected.includes(w)) return;
+        const others = this.selected.filter((s) => s !== w && !s.isConnection);
+        if (!others.length) return;
+        this.groupDrag = {
+            lead: cell,
+            start: { ...cell.position() },
+            others: others.map((s) => ({ cell: s.cell, start: { ...s.cell.position() } })),
+        };
+    }
+
+    moveGroup(cell) {
+        const drag = this.groupDrag;
+        if (!drag || drag.lead !== cell) return;
+        const p = cell.position();
+        const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+        for (const o of drag.others) {
+            const cur = o.cell.position();
+            o.cell.translate(o.start.x + dx - cur.x, o.start.y + dy - cur.y);
+        }
+    }
+
+    // Box selection on the blank canvas; shift/ctrl/cmd adds to the selection.
+    startRubberband(e) {
+        if (!(e.shiftKey || e.ctrlKey || e.metaKey)) this.clearSelection();
+        if (app.readOnly) return;
+        const x0 = e.clientX, y0 = e.clientY;
+        const box = document.createElement('div');
+        box.className = 'rubberband';
+        document.body.appendChild(box);
+        const rect = (ev) => ({
+            left: Math.min(x0, ev.clientX), top: Math.min(y0, ev.clientY),
+            right: Math.max(x0, ev.clientX), bottom: Math.max(y0, ev.clientY),
+        });
+        const onMove = (ev) => {
+            const r = rect(ev);
+            Object.assign(box.style, {
+                left: r.left + 'px', top: r.top + 'px',
+                width: (r.right - r.left) + 'px', height: (r.bottom - r.top) + 'px',
+            });
+        };
+        const onUp = (ev) => {
+            window.removeEventListener('mousemove', onMove, true);
+            window.removeEventListener('mouseup', onUp, true);
+            box.remove();
+            const r = rect(ev);
+            if (r.right - r.left < 3 && r.bottom - r.top < 3) return;
+            const a = this.graph.clientToLocal(r.left, r.top);
+            const b = this.graph.clientToLocal(r.right, r.bottom);
+            for (const w of this.figures.data) {
+                const bb = w.cell.getBBox();
+                const hit = bb.x < b.x && bb.x + bb.width > a.x && bb.y < b.y && bb.y + bb.height > a.y;
+                if (hit && !this.selected.includes(w)) this.select(w);
+            }
+        };
+        // capture phase: X6 stops mouseup from bubbling
+        window.addEventListener('mousemove', onMove, true);
+        window.addEventListener('mouseup', onUp, true);
     }
 
     select(w) {
