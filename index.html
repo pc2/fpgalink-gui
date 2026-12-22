@@ -1,315 +1,16 @@
-﻿<html xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<!DOCTYPE html>
+<html>
 
 <head>
     <title>FPGALink-GUI</title>
-    <!-- powered by at least five blockchains! -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="viewport" content="width=device-width, minimum-scale=1.0" />
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
 
-    <script src="https://cdn.jsdelivr.net/npm/driver.js@1.0.1/dist/driver.js.iife.js"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/driver.js@1.0.1/dist/driver.css" />
-
-    <script src="https://cdn.jsdelivr.net/npm/shepherd.js/dist/js/shepherd.min.js"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/shepherd.js/dist/css/shepherd.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
-
-    <link type="text/css" rel="stylesheet" href="./css/aristo/jquery-ui-1.8.16.custom.css" />
-    <link type="text/css" rel="stylesheet" href="./css/jquery.layout.css" />
-    <link type="text/css" rel="stylesheet" href="./css/application.css" />
-
-
-    <script src="./lib/jquery.js"></script>
-    <script src="./lib/jquery-ui.js"></script>
-    <script src="./lib/jquery.browser.js"></script>
-    <script src="./lib/jquery.layout.js"></script>
-
-    <script src="./lib/draw2d.js"></script>
-
-    <script src="./gui/Util.js"></script>
-    <script src="./gui/Application.js"></script>
-    <script src="./gui/View.js"></script>
-    <script src="./gui/Toolbar.js"></script>
-    <script src="./gui/HoverConnection.js"></script>
-    <script src="./gui/SelectionMenuPolicy.js"></script>
-    <script src="./gui/NodeShape.js"></script>
-    <script src="./gui/SwitchShape.js"></script>
-    <script src="./gui/Label.js"></script>
-
-    <script type="text/javascript">
-        var app;
-        document.addEventListener("DOMContentLoaded", function () {
-
-            app = new example.Application();
-            app.view.installEditPolicy(new draw2d.policy.connection.DragConnectionCreatePolicy({
-                createConnection: function () {
-                    return new HoverConnection();
-                }
-            }));
-
-            // Enable grid by default.
-            app.toolbar.installedPolicy = new draw2d.policy.canvas.SnapToGridEditPolicy();
-            app.view.installEditPolicy(app.toolbar.installedPolicy);
-
-            // // unmarshal the JSON document into the canvas (load).
-            // var jsonDocument = $("#json_input").text();
-
-            // var reader = new draw2d.io.json.Reader();
-            // reader.unmarshal(app.view, jsonDocument);
-
-            // // display the JSON document in the preview DIV
-            // //
-            // displayJSON(app.view);
-
-            // Produce export text into input fields.
-            app.view.getCommandStack().addEventListener(function (e) {
-                if (e.isPostChangeEvent()) {
-
-                    // Workaround to stop this for torus view
-                    if (checkIfTorusView()) return;
-
-
-                    // displayJSON(app.view);
-
-                    // var fpganodes = app.view.getFigures();
-                    // var srun_export = " -N " + fpganodes.getSize();
-                    var srun_export = "";
-
-                    var connections = app.view.getLines();
-                    for (let i = 0; i < connections.getSize(); i++) {
-                        var connection = connections.get(i);
-
-                        // Ignore in case this is a config connection
-                        if (!connection.sourcePort.name.includes("config_port")) {
-                            // Parent is ChannelShape.
-                            let source_channel = connection.getSource().getParent();
-                            let target_channel = connection.getTarget().getParent();
-
-                            let source_fpgalink_text = generate_fpgalink_output(source_channel);
-                            let target_fpgalink_text = generate_fpgalink_output(target_channel);
-
-                            srun_export += " --fpgalink=" + source_fpgalink_text + "-" + target_fpgalink_text + "";
-                        }
-                    }
-
-                    // Export --fpgalink.
-                    app.toolbar.srunExportInput.val(srun_export);
-
-                    // Export URL.
-                    var importURL = "https://pc2.github.io/fpgalink-gui/index.html?import=";
-                    importURL += encodeURIComponent(srun_export);
-
-                    app.toolbar.urlExportInput.val(importURL);
-                }
-            });
-
-            // Read srun command from $_GET request.
-            var srun_cmd = "";
-            try {
-                var get_decoded = decodeURI(window.location.search);
-                const urlParams = new URLSearchParams(get_decoded);
-
-
-                if (urlParams.has('import')) {
-                    srun_cmd = urlParams.get('import');
-
-                    // Special case to replace eth with eth00
-                    srun_cmd = srun_cmd.replace(/eth(?!\d{2})/g, 'eth00')
-
-                    var get_node_type = "";
-
-                    if (urlParams.has('node-type') &&
-                        (urlParams.get('node-type') == NodeTypeEnum.intel ||
-                            urlParams.get('node-type') == NodeTypeEnum.xilinx)) {
-                        get_node_type = urlParams.get('node-type');
-                    } else {
-                        // Apply minor heuristic if command is for Xilinx or Intel.
-                        // Idea: If command has
-                        //   * acl2, it has to be Xilinx
-                        //   * chX, where X >= 2, it has to be Intel
-
-
-
-                        if (srun_cmd.indexOf("acl2") > -1) {
-                            get_node_type = NodeTypeEnum.xilinx;
-                        }
-                        if (srun_cmd.indexOf("ch2") > -1 || srun_cmd.indexOf("ch3") > -1) {
-                            get_node_type = NodeTypeEnum.intel;
-                        }
-
-                        // If heuristic does not catch, ask user.
-                        if (get_node_type == "") {
-                            document.getElementById("prompt-node-type").showModal();
-                        }
-                    }
-
-                    if (get_node_type != "") {
-                        app.toolbar.srunApply(srun_cmd, get_node_type);
-                    }
-                }
-
-            } catch (e) { // catches a malformed URI
-                console.log(e);
-                alert("error parsing srun command from GET request.");
-            }
-
-            // Read srun command from $_GET request, if node type unclear.
-            $("#prompt-node-type-intel").click(function () {
-                document.getElementById("prompt-node-type").close();
-                app.toolbar.srunApply(srun_cmd, NodeTypeEnum.intel);
-            });
-            $("#prompt-node-type-xilinx").click(function () {
-                document.getElementById("prompt-node-type").close();
-                app.toolbar.srunApply(srun_cmd, NodeTypeEnum.xilinx);
-            });
-
-            // Tutorial Buttons
-            let tutorialButtons = $(".tutorial-btn");
-            tutorialButtons.button().click($.proxy(function (ev) {
-                let btn = ev.target.parentElement;
-                let type = btn.dataset.type;
-                let currentUrl = new URL(window.location.href);
-                currentUrl.searchParams.set('tutorial', type);
-                window.open(currentUrl.toString(), '_blank');
-            }, this)).button("option", "enabled", true);
-
-            // Navigation.
-            // Grid toggle.
-            app.toolbar.toggleGridButton = $('#toggleGridButton');
-            app.toolbar.toggleGridButton.button().click($.proxy(function () {
-                if (!app.toolbar.installedPolicy) {
-                    app.toolbar.installedPolicy = new draw2d.policy.canvas.SnapToGridEditPolicy();
-                    app.view.installEditPolicy(app.toolbar.installedPolicy);
-                } else {
-                    app.view.uninstallEditPolicy(app.toolbar.installedPolicy);
-                    app.toolbar.installedPolicy = null;
-                }
-            }, app.toolbar)).button("option", "enabled", true);
-
-            // Change router.
-            app.toolbar.changeRouterSelect = $("#connection_router");
-            app.toolbar.changeRouterSelect.on('change', function () {
-                var selectedRouterClassName = this.value;
-                app.setDefaultRouterClassName(selectedRouterClassName);
-                // here: insecure use of eval
-                var router = eval("new " + selectedRouterClassName + "()");
-
-                let command = new draw2d.command.CommandCollection();
-                app.view.getLines().each(function (i, line) {
-                    let lineCommand = new draw2d.command.CommandAttr(line, { router: router });
-                    command.add(lineCommand);
-                });
-                app.view.getCommandStack().execute(command);
-            });
-
-            // Custom topology
-            let topologyButtons = $(".topology-btn");
-            topologyButtons.button().click($.proxy(function (ev) {
-                let btn = ev.target.parentElement;
-                let type = btn.dataset.type;
-                showModal(document.getElementById(type + "-topology-modal"));
-            }, this)).button("option", "enabled", true);
-
-            $(".topology-modal i").click(function (ev) {
-                closeModal($(this).closest(".topology-modal")[0]);
-            });
-
-            $(".topology-modal .button.cancel").click(function (ev) {
-                closeModal($(this).closest(".topology-modal")[0]);
-            });
-
-            $(".topology-modal .button.submit").click(function (ev) {
-                let dialog = $(this).closest("dialog");
-            });
-
-            // When escape button is pressed, close the model if opened
-            document.addEventListener('keydown', function (event) {
-                if (event.key === "Escape") {
-                    // check if there is an opened modal
-                    let modal = document.querySelector(".topology-modal:not(.hide)");
-                    if (modal) {
-                        closeModal(modal);
-                    }
-                }
-            });
-        });
-
-        function displayJSON(canvas) {
-            var writer = new draw2d.io.json.Writer();
-            writer.marshal(canvas, function (json) {
-                $("#json_output").text(JSON.stringify(json, null, 2));
-            });
-        }
-
-        // If the tutorial param is set, start the tutorial
-        const params = new URLSearchParams(window.location.search);
-        if (params.has('tutorial')) {
-            setTimeout(() => {
-                let script = document.createElement("script");
-                script.src = "./gui/Tutorial.js";
-                document.head.appendChild(script);
-            }, 200);
-        }
-
-    </script>
-
+    <script type="module" src="/src/main.js"></script>
 </head>
 
 <body id="container">
-
-    <div id="content">
-        <div id="toolbar"></div>
-        <div id="canvas" class="" style="width:3000px; height:3000px;">
-
-        </div>
-    </div>
-
-    <!-- Menu for config options for 2 nodes -->
-    <ul class='custom-menu mult'>
-        <li data-action="one-by-one">1:1 Mapping</li>
-        <li class="intel-only" data-action="clique">Clique</li>
-    </ul>
-
-    <!-- Menu for config options for single nodes -->
-    <div class='custom-menu single'>
-        <div class="title">Configure Connection:</div>
-        <ul>
-            <li data-action="loopback">Loopback</li>
-            <li class="intel-only" data-action="pair">Pair</li>
-            <li data-action="channel">Channel i to i + 1</li>
-        </ul>
-        <ul>
-            <li class="front" data-action="front">Bring to front</li>
-            <li data-action="back">Send to back</li>
-        </ul>
-        <ul>
-            <li class="clear" data-action="clear">Clear all connections</li>
-        </ul>
-    </div>
-
-    <!-- Menu for config options for labels -->
-    <div class='custom-menu label'>
-        <div class="title">Change background color:</div>
-        <ul>
-            <li data-action="bg-black">Black</li>
-            <li data-action="bg-white">White</li>
-            <li data-action="bg-#5b5b5b">Grey</li>
-            <li data-action="bg-red">Red</li>
-            <li data-action="bg-yellow">Yellow</li>
-            <li data-action="bg-green">Green</li>
-            <li data-action="bg-blue">Blue</li>
-        </ul>
-        <div class="intel-only title">Change text color:</div>
-        <ul>
-            <li data-action="t-black">Black</li>
-            <li data-action="t-white">White</li>
-            <li data-action="t-#5b5b5b">Grey</li>
-            <li data-action="t-red">Red</li>
-            <li data-action="t-yellow">Yellow</li>
-            <li data-action="t-green">Green</li>
-            <li data-action="t-blue">Blue</li>
-        </ul>
-    </div>
 
     <div id="navigation" class="">
 
@@ -321,18 +22,10 @@
                 <strong>Elements</strong>
             </p>
             <div class="elements">
-                <div data-type="node-intel" id="intel-node" data-shape="east"
-                    class="palette_node_element draw2d_droppable">
-                    Intel Stratix 10
-                    Node</div>
-                <div data-type="node-xilinx" id="xilinx-node" data-shape="east"
-                    class="palette_node_element draw2d_droppable">
-                    Xilinx Alveo U280
-                    Nodes</div>
                 <div data-type="node-ethernet-switch" id="ethernet-switch" data-shape="north"
-                    class="palette_node_element draw2d_droppable">Ethernet
+                    class="palette_node_element">Ethernet
                     Switch</div>
-                <div data-type="label" data-shape="label" id="label" class="palette_node_element draw2d_droppable">Label
+                <div data-type="label" data-shape="label" id="label" class="palette_node_element">Label
                 </div>
             </div>
         </div>
@@ -368,26 +61,97 @@
                 <button id="toggleGridButton">Toggle Grid</button>
                 <p style="color:#fff;">Change Router</p>
                 <select id="connection_router">
-                    <option value="draw2d.layout.connection.ManhattanConnectionRouter">Manhattan</option>
-                    <option value="draw2d.layout.connection.ManhattanBridgedConnectionRouter">Manhattan Bridged</option>
-                    <option value="draw2d.layout.connection.InteractiveManhattanConnectionRouter">Manhattan Interactive
-                    </option>
-                    <option value="draw2d.layout.connection.CircuitConnectionRouter">Circuit</option>
-                    <option value="draw2d.layout.connection.DirectRouter">Direct</option>
-                    <option value="draw2d.layout.connection.SplineConnectionRouter" selected="selected">Spline</option>
-                    <option value="draw2d.layout.connection.MazeConnectionRouter">Maze</option>
-                    <option value="draw2d.layout.connection.SketchConnectionRouter">Sketch</option>
+                    <option value="spline" selected="selected">Spline</option>
+                    <option value="manhattan">Manhattan</option>
+                    <option value="bridged">Manhattan Bridged</option>
+                    <option value="direct">Direct</option>
                 </select>
             </div>
         </div>
     </div>
 
+    <div id="divider"></div>
+
+    <div id="content">
+        <div id="toolbar"></div>
+        <div id="canvas-wrap">
+            <div id="canvas"></div>
+        </div>
+    </div>
+
+    <!-- Menu for config options for single nodes -->
+    <div class='custom-menu single'>
+        <div class="title">Configure Connection:</div>
+        <ul>
+            <li data-action="loopback">Loopback</li>
+            <li data-action="pair">Pair</li>
+            <li data-action="channel">Channel i to i + 1</li>
+        </ul>
+        <ul>
+            <li class="front" data-action="front">Bring to front</li>
+            <li data-action="back">Send to back</li>
+        </ul>
+        <ul>
+            <li class="clear" data-action="clear">Clear all connections</li>
+        </ul>
+    </div>
+
+    <!-- Menu for config options for labels -->
+    <div class='custom-menu label'>
+        <div class="title">Change background color:</div>
+        <ul>
+            <li data-action="bg-black">Black</li>
+            <li data-action="bg-white">White</li>
+            <li data-action="bg-#5b5b5b">Grey</li>
+            <li data-action="bg-red">Red</li>
+            <li data-action="bg-yellow">Yellow</li>
+            <li data-action="bg-green">Green</li>
+            <li data-action="bg-blue">Blue</li>
+            <li data-action="bg-custom">Custom...</li>
+        </ul>
+        <div class="title">Change text color:</div>
+        <ul>
+            <li data-action="t-black">Black</li>
+            <li data-action="t-white">White</li>
+            <li data-action="t-#5b5b5b">Grey</li>
+            <li data-action="t-red">Red</li>
+            <li data-action="t-yellow">Yellow</li>
+            <li data-action="t-green">Green</li>
+            <li data-action="t-blue">Blue</li>
+            <li data-action="t-custom">Custom...</li>
+        </ul>
+    </div>
+
+    <!-- Right-click menu for connections -->
+    <div class='custom-menu edge'>
+        <ul>
+            <li class="has-submenu" data-submenu="color">Color
+                <ul class="submenu">
+                    <li data-action="red">Red</li>
+                    <li data-action="yellow">Yellow</li>
+                    <li data-action="green">Green</li>
+                    <li data-action="blue">Blue</li>
+                    <li data-action="custom">Custom...</li>
+                </ul>
+            </li>
+            <li class="has-submenu" data-submenu="router">Router
+                <ul class="submenu">
+                    <li data-action="default">Default</li>
+                    <li data-action="spline">Spline</li>
+                    <li data-action="manhattan">Manhattan</li>
+                    <li data-action="bridged">Manhattan Bridged</li>
+                    <li data-action="direct">Direct</li>
+                </ul>
+            </li>
+        </ul>
+        <ul>
+            <li class="clear" data-action="delete">Delete</li>
+        </ul>
+    </div>
+
     <dialog id="prompt-node-type" role="dialog" aria-labelledby="prompt-dialog-heading">
-        Node type (intel or xilinx) unclear. Select<br />
-        <p>
-            <button id="prompt-node-type-intel" name="intel">intel</button>
-            <button id="prompt-node-type-xilinx" name="xilinx">xilinx</button>
-        </p>
+        Node type unclear. Select<br />
+        <p class="choices"></p>
     </dialog>
 
     <!-- Custom Topologies Modals -->
@@ -397,7 +161,7 @@
                 <div class="title">Ring Topology Modal</div>
                 <i class="fa fa-close"></i>
             </div>
-            <form onsubmit="event.preventDefault(); createCustomTopology(event, 'ring')">
+            <form>
                 <div class="body">
                     <label for="ringType">
                         Select the ring type
@@ -427,11 +191,11 @@
                 <div class="title">Torus Topology Modal</div>
                 <i class="fa fa-close"></i>
             </div>
-            <form onsubmit="event.preventDefault(); createCustomTopology(event, 'torus')">
+            <form>
                 <div class="body">
                     <label for="torusType">
                         Select the torus type
-                        <select name="torusType" onchange="checkCorrectTorusConfig()">
+                        <select name="torusType">
                             <option value="torus2">torus2</option>
                             <option value="torus3">torus3</option>
                             <option value="torus4">torus4</option>
@@ -442,7 +206,7 @@
 
                     <label for="nodesNb">
                         Enter the number of nodes
-                        <input type="number" name="nodesNb" placeholder="Number of nodes" required onkeyup="checkCorrectTorusConfig()">
+                        <input type="number" name="nodesNb" placeholder="Number of nodes" required>
                     </label>
 
                     <label for="viewMode">

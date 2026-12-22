@@ -151,8 +151,106 @@ input {
   margin-top: -5px;
 }
 
-rect.draw2d_ResizeHandle {
+/* X6 canvas elements */
+.x6-node.selected .node-body,
+.x6-node.selected .fig-body,
+.x6-node.selected .torus-body {
+  stroke: #2c70ff;
+  stroke-width: 2px;
+}
+
+.x6-edge {
+  cursor: pointer;
+}
+
+.x6-edge.selected path,
+.x6-edge.hovered path {
+  stroke-width: 5px;
+}
+
+.x6-port:hover .port-body {
+  fill: #2c70ff;
+}
+
+.label-editor {
+  position: absolute;
+  z-index: 2000;
+  font-size: 12px;
+  text-align: center;
+  border: 1px solid #2c70ff;
+  border-radius: 3px;
+  background: #fff;
+  color: #333;
+}
+
+.label-editor.invalid {
+  border-color: #e53935;
+  outline: 2px solid rgba(229, 57, 53, 0.3);
+}
+
+/* read-only embed view (?embed=1) */
+#container.embed {
+  grid-template-columns: 1fr;
+}
+
+body.embed #navigation,
+body.embed #divider,
+body.embed #toolbar,
+body.embed .port-body {
   display: none;
+}
+
+body.embed #canvas-wrap {
+  overflow: hidden;
+}
+
+body.embed #canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.open-editor {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  z-index: 2000;
+  padding: 4px 10px;
+  font: 12px sans-serif;
+  color: #1F96FF;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #c6c6c6;
+  border-radius: 4px;
+  text-decoration: none;
+}
+
+.open-editor:hover {
+  border-color: #1F96FF;
+}
+
+/* plain button styling (replaces jquery-ui .button()) */
+button {
+  background: #f8f8f8;
+  border: 1px solid #c6c6c6;
+  border-radius: 4px;
+  padding: 4px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  margin: 2px;
+}
+
+button:hover:not(:disabled) {
+  background: #e8f0fe;
+  border-color: #2c70ff;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#navigation button {
+  min-width: 150px;
+  margin-bottom: 15px;
 }
 
 
@@ -194,6 +292,54 @@ rect.draw2d_ResizeHandle {
   padding: 0;
 }
 
+.custom-menu.edge {
+  overflow: visible;
+}
+
+.custom-menu li.has-submenu {
+  position: relative;
+  padding-right: 28px;
+}
+
+.custom-menu li.has-submenu::after {
+  content: '\25B8';
+  position: absolute;
+  right: 10px;
+}
+
+.custom-menu li.has-submenu.open {
+  background-color: #DEF;
+}
+
+.custom-menu .submenu {
+  display: none;
+  position: absolute;
+  top: -1px;
+  left: 100%;
+  background: #FFF;
+  color: #333;
+  border: 1px solid #CCC;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.custom-menu .submenu.flip {
+  left: auto;
+  right: 100%;
+}
+
+.custom-menu li.has-submenu.open > .submenu {
+  display: block;
+}
+
+.custom-menu .submenu li {
+  background: #FFF;
+}
+
+.custom-menu .submenu li:hover {
+  background-color: #DEF;
+}
+
 /* Each of the items in the list */
 .custom-menu li {
   padding: 8px 12px;
@@ -215,6 +361,16 @@ rect.draw2d_ResizeHandle {
 
 .custom-menu li.front {
   border-top: 1px solid #CCC;
+}
+
+.color-picker {
+  position: fixed;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .custom-menu li:hover {
@@ -339,4 +495,18 @@ body.wide-driver-popup .driver-popover {
 
 .t-center {
   text-align: center;
+}
+
+#prompt-node-type .choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rubberband {
+  position: fixed;
+  z-index: 1500;
+  border: 1px dashed #2c70ff;
+  background: rgba(44, 112, 255, 0.08);
+  pointer-events: none;
 }

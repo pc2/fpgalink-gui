@@ -1,3 +1,2 @@
-switch/*
-minutes.md
-tests/*local*
+node_modules/
+dist/
