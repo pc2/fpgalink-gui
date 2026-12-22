@@ -30,11 +30,11 @@ export class Port {
     getParent() { return this.owner; }
     getConnections() { return this.connections; }
     setMaxFanOut(n) { this.maxFanOut = n; }
-    setVisible(v) {
+    setVisible(v, options) {
         this.visible = v;
         const cell = this.owner.cell;
-        if (cell && cell.isNode()) {
-            cell.portProp(this.id, 'attrs/portBody/display', v ? null : 'none');
+        if (cell && cell.isNode() && (cell.portProp(this.id, 'attrs/portBody/display') !== 'none') !== v) {
+            cell.portProp(this.id, 'attrs/portBody/display', v ? null : 'none', options);
         }
     }
     setBackgroundColor(color) {
@@ -109,7 +109,11 @@ export class View {
                 validateConnection: (args) => this.validateConnection(args),
             },
         });
-        this.graph.use(new History({ enabled: true }));
+        this.graph.use(new History({
+            enabled: true,
+            // port and channel visibility is derived from the edges, see syncPortVisibility
+            beforeAddCommand: (event, args) => !args.options?.derived,
+        }));
         this.graph.use(new Export());
 
         this.commandStack = new CommandStackFacade(this);

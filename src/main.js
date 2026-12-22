@@ -5,7 +5,7 @@ import './styles/application.css';
 import { app } from './app/state.js';
 import { Application } from './app/application.js';
 import { parseNodeType, guessNodeType, LEGACY_NODE_TEMPLATES } from './app/nodetypes.js';
-import { initConnections, ROUTINGS } from './app/connections.js';
+import { initConnections, ROUTINGS, selectRouting } from './app/connections.js';
 import { CommandAttr, CommandCollection } from './app/commands.js';
 import {
     createNodes, generate_fpgalink_output, checkIfTorusView,
@@ -102,12 +102,15 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     // Change the routing of all connections
-    document.getElementById("connection_router").addEventListener('change', function () {
+    const routerSelect = document.getElementById("connection_router");
+    routerSelect.dataset.routing = routerSelect.value;
+    routerSelect.addEventListener('change', function () {
+        const routing = { prev: this.dataset.routing, next: this.value };
+        selectRouting(this.value);
         const { router, connector } = ROUTINGS[this.value];
-        app.application.setDefaultRouting(router, connector);
         const command = new CommandCollection();
         app.view.getLines().each((i, line) => {
-            command.add(new CommandAttr(line, { router, connector }));
+            command.add(new CommandAttr(line, { router, connector, options: { routing } }));
         });
         app.view.getCommandStack().execute(command);
     });
@@ -147,12 +150,27 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 
+    const typingOrDialog = (event) => {
+        const t = event.target;
+        return (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable))
+            || !!document.querySelector("dialog[open]");
+    };
+
+    // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo
+    document.addEventListener('keydown', (event) => {
+        if (app.readOnly || !(event.ctrlKey || event.metaKey) || event.altKey || typingOrDialog(event)) return;
+        const key = event.key.toLowerCase();
+        const stack = app.view.getCommandStack();
+        if (key === 'z' && !event.shiftKey) stack.undo();
+        else if ((key === 'z' && event.shiftKey) || (key === 'y' && event.ctrlKey && !event.shiftKey)) stack.redo();
+        else return;
+        event.preventDefault();
+    });
+
     // Delete/Backspace removes the selected figures/connections (one undo step)
     document.addEventListener('keydown', (event) => {
         if (event.key !== "Delete" && event.key !== "Backspace") return;
-        const t = event.target;
-        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-        if (document.querySelector("dialog[open]")) return;
+        if (typingOrDialog(event)) return;
         const selected = app.view.selected;
         if (!selected.length) return;
         event.preventDefault();

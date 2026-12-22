@@ -182,11 +182,11 @@ async function edgeGeometry(page) {
     await page.click('text=Undo');
     await page.waitForTimeout(150);
     const afterUndo = await page.evaluate(() => window.app.view.getLines().data.length);
-    check('undo removes one connection', afterUndo === 7, `edges=${afterUndo}`);
+    check('undo removes the whole pair option in one step', afterUndo === 0, `edges=${afterUndo}`);
     await page.click('text=Redo');
     await page.waitForTimeout(150);
     const afterRedo = await page.evaluate(() => window.app.view.getLines().data.length);
-    check('redo restores connection', afterRedo === 8, `edges=${afterRedo}`);
+    check('redo restores all pair connections', afterRedo === 8, `edges=${afterRedo}`);
     check('pair: no errors', errors.length === 0, errors.join(' | '));
     await page.close();
 }
@@ -774,6 +774,111 @@ let sharedState = null;
     await page.click('.overlayMenu .overlayMenuDeleteItem');
     check('overlay delete removes the whole selection', await page.evaluate(() => window.app.view.figures.data.length) === 0);
     check('box selection: no errors', errors.length === 0, errors.join(' | '));
+    await page.close();
+}
+
+// --- 20. every edit is one undo step and undo/redo restore the full state ---
+{
+    const base = `http://localhost:${PORT}/index.html?nodes=2x4,20,20,east;2x4,620,20,west;3x2,20,420,east&switches=900,400,west&labels=400,600,hello&links=n00:acl0:ch0-n01:acl0:ch0`;
+    // share link, routing select and the drawn state of every port and channel box
+    const snap = (page) => page.waitForTimeout(250).then(() => page.evaluate(() => {
+        const v = window.app.view;
+        const figs = [...v.figures.data].sort((a, b) => (a.cell.id < b.cell.id ? -1 : 1));
+        const ports = figs.flatMap((f) => f.allPorts()).map((pw) => {
+            const drawn = pw.owner.cell.getPortProp(pw.id, 'attrs/portBody/display') !== 'none';
+            return pw.visible === drawn ? (drawn ? 'V' : 'h') : '!';
+        }).join('');
+        const boxes = figs.filter((f) => f.NAME === 'NodeShape')
+            .flatMap((n) => n.fpgas.flatMap((f) => f.channels.map((c) => (c.cell.isVisible() ? 1 : 0)))).join('');
+        return {
+            url: document.getElementById('urlExportInput').value.split('?')[1],
+            sel: document.getElementById('connection_router').value,
+            ports, boxes, steps: v.getCommandStack().undostack.length,
+        };
+    }));
+    const node = (i) => `window.app.view.figures.data.find((f) => f.NAME === 'NodeShape' && f.getIndex() === ${i})`;
+    const portClient = (page, expr) => page.evaluate((expr) => {
+        const pw = eval(expr);
+        const c = pw.owner.cell, a = c.getPortProp(pw.id, 'args'), p = c.position();
+        return window.app.view.graph.localToClient(p.x + a.x, p.y + a.y);
+    }, expr);
+    const dragLine = async (page, a, z) => {
+        const A = await portClient(page, a), Z = await portClient(page, z);
+        await page.mouse.move(A.x, A.y);
+        await page.mouse.down();
+        await page.mouse.move(Z.x, Z.y, { steps: 10 });
+        await page.mouse.up();
+    };
+    const ops = {
+        'add node': (page) => page.evaluate(() => {
+            const wrap = document.getElementById('canvas-wrap'), r = wrap.getBoundingClientRect(), dt = new DataTransfer();
+            document.querySelector('#v80-node').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+            wrap.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 1100, clientY: r.top + 100 }));
+        }),
+        'delete connected node': async (page) => { await page.evaluate(`${node(0)}.select()`); await page.keyboard.press('Delete'); },
+        'draw connection': (page) => dragLine(page, `${node(0)}.fpgas[0].channels[3].port`, `${node(1)}.fpgas[0].channels[3].port`),
+        'draw link to switch': (page) => dragLine(page, `${node(2)}.fpgas[0].channels[1].port`,
+            `window.app.view.figures.data.find((f) => f.NAME === 'SwitchShape').hybridPorts.data[0]`),
+        'delete connection': async (page) => { await page.evaluate(() => window.app.view.getLines().data[0].select()); await page.keyboard.press('Delete'); },
+        'node option loopback': async (page) => {
+            await page.evaluate(`${node(2)}.select()`);
+            await page.click('.overlayMenu .options');
+            await page.click('.custom-menu.single li[data-action="loopback"]');
+        },
+        'label color': async (page) => {
+            await page.evaluate(() => window.app.view.figures.data.find((f) => f.NAME === 'Label').select());
+            await page.click('.overlayMenu .options');
+            await page.click('.custom-menu.label li[data-action="bg-red"]');
+        },
+        'routing select': (page) => page.evaluate(() => {
+            const sel = document.getElementById('connection_router');
+            sel.value = 'manhattan';
+            sel.dispatchEvent(new Event('change'));
+        }),
+        'import': (page) => page.evaluate(() => window.app.toolbar.srunApply('-N 2 --fpgalink=pair', { cards: 2, ports: 4 })),
+    };
+    for (const [name, op] of Object.entries(ops)) {
+        const { page, errors } = await newPage(base);
+        page.on('dialog', (d) => d.accept());
+        const s0 = await snap(page);
+        await op(page);
+        const s1 = await snap(page);
+        await page.mouse.click(5, 5); // focus the page, not the select
+        await page.keyboard.press('ControlOrMeta+z');
+        const s2 = await snap(page);
+        await page.keyboard.press('ControlOrMeta+Shift+z');
+        const s3 = await snap(page);
+        const same = (a, b) => ['url', 'sel', 'ports', 'boxes'].filter((k) => a[k] !== b[k]);
+        check(`undo: ${name} is one step`, s1.steps - s0.steps === 1 && s1.url !== s0.url, `steps=${s1.steps - s0.steps}`);
+        check(`undo: ${name} restores the state`, same(s0, s2).length === 0, same(s0, s2).join());
+        check(`redo: ${name} restores the state`, same(s1, s3).length === 0 && !s3.ports.includes('!'), same(s1, s3).join());
+        check(`undo: ${name} no errors`, errors.length === 0, errors.join(' | '));
+        await page.close();
+    }
+
+    // Ctrl+Y redoes; shortcuts are ignored while typing
+    const { page, errors } = await newPage(base);
+    await page.evaluate(() => window.app.view.getLines().data[0].select());
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+y');
+    const edges = () => page.evaluate(() => window.app.view.getLines().data.length);
+    check('Ctrl+Y redoes', await edges() === 0, `edges=${await edges()}`);
+    const header = await page.evaluate(`(() => { const p = ${node(1)}.cell.position(); return window.app.view.graph.localToClient(p.x + 50, p.y + 10); })()`);
+    await page.mouse.dblclick(header.x, header.y);
+    const focused = await page.evaluate(() => document.activeElement?.className);
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('Escape');
+    check('Ctrl/Cmd+Z in a text field does not undo the canvas', focused === 'label-editor' && await edges() === 0, `focus=${focused}`);
+
+    // removing a loopback brings the channel box back
+    await page.evaluate(`${node(2)}.select()`);
+    await page.click('.overlayMenu .options');
+    await page.click('.custom-menu.single li[data-action="loopback"]');
+    const shown = () => page.evaluate(`${node(2)}.fpgas[0].channels[1].cell.isVisible()`);
+    await page.evaluate(`window.app.view.getLines().data.filter((l) => l.sourcePort.owner.parentFPGA === ${node(2)}.fpgas[0]).forEach((l) => l.remove())`);
+    check('deleting a loopback shows the channel again', await shown() === true);
+    check('shortcuts: no errors', errors.length === 0, errors.join(' | '));
     await page.close();
 }
 

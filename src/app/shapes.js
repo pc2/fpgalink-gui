@@ -226,7 +226,9 @@ export class FigureBase {
     getWidth() { return this.cell.getSize().width; }
     getHeight() { return this.cell.getSize().height; }
 
-    setVisible(v) { v ? this.cell.show() : this.cell.hide(); }
+    setVisible(v, options) {
+        if (this.cell.isVisible() !== v) this.cell.setVisible(v, options);
+    }
 
     applyAttr(attr) {
         if (attr.text !== undefined && this.setText) this.setText(attr.text);
@@ -323,6 +325,7 @@ export class FPGAShape extends FigureBase {
             parentFPGA: this, siblingChannel: primary, visible: true, stroke: 1,
         });
         primary.siblingChannel = sibling;
+        primary.isPrimary = true;
         this.channels.push(primary, sibling);
         this.positionChannel(i);
         return primary;

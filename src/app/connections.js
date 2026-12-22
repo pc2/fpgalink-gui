@@ -5,7 +5,7 @@ import { SwitchShape, ChannelShape } from './shapes.js';
 import {
     openCustomMenu,
 } from './util.js';
-import { CommandDelete } from './commands.js';
+import { CommandDelete, undoStep } from './commands.js';
 
 const UP = 0, RIGHT = 1, DOWN = 2, LEFT = 3;
 const MINDIST = 50;
@@ -117,6 +117,14 @@ export const ROUTINGS = {
 
 let defaultRouterName = ROUTINGS.spline.router;
 let defaultConnectorName = ROUTINGS.spline.connector;
+// Select a named routing (key of ROUTINGS) as the default for new connections.
+export function selectRouting(name) {
+    const select = document.getElementById('connection_router');
+    select.value = name;
+    select.dataset.routing = name;
+    setDefaultRouting(ROUTINGS[name].router, ROUTINGS[name].connector);
+}
+
 export function setDefaultRouting(router, connector) {
     if (router) defaultRouterName = router;
     if (connector) defaultConnectorName = connector;
@@ -181,12 +189,12 @@ export class HoverConnection {
 
     // Set router/connector by their native X6 names. keepVertices is internal
     // (torus view drives the straight router through manual vertices).
-    setRouting(routerName, connectorName, keepVertices) {
+    setRouting(routerName, connectorName, keepVertices, options) {
         if (!routerName) routerName = (this.cell.getRouter() || {}).name || defaultRouterName;
         if (!connectorName) connectorName = (this.cell.getConnector() || {}).name || defaultConnectorName;
-        this.cell.setRouter({ name: routerName });
-        this.cell.setConnector({ name: connectorName });
-        if (!keepVertices) this.cell.setVertices([]);
+        this.cell.setRouter({ name: routerName }, options);
+        this.cell.setConnector({ name: connectorName }, options);
+        if (!keepVertices) this.cell.setVertices([], options);
     }
 
     setVertices(pts) {
@@ -202,7 +210,7 @@ export class HoverConnection {
     applyAttr(attr) {
         if (attr.color !== undefined) this.setColor(attr.color);
         if (attr.router !== undefined || attr.connector !== undefined) {
-            this.setRouting(attr.router, attr.connector, attr.keepVertices);
+            this.setRouting(attr.router, attr.connector, attr.keepVertices, attr.options);
         }
     }
 }
@@ -231,6 +239,15 @@ export function initConnections(view) {
     });
     window.addEventListener('mouseup', () => onPortDragEnd());
 
+    // a global routing change tags its edge changes with { routing: { prev, next } }
+    const afterHistory = (cmds, revert) => {
+        const tag = cmds?.find((c) => c.options?.routing)?.options.routing;
+        if (tag) selectRouting(revert ? tag.prev : tag.next);
+        syncPortVisibility(view);
+    };
+    graph.on('history:undo', ({ cmds }) => afterHistory(cmds, true));
+    graph.on('history:redo', ({ cmds }) => afterHistory(cmds, false));
+
     graph.on('edge:contextmenu', ({ e, edge }) => {
         e.preventDefault?.();
         if (app.readOnly) return;
@@ -248,41 +265,17 @@ function onPortDragStart(cell, portId) {
     if (!pw) return;
     dragState.active = true;
     dragState.port = pw;
-
-    if (pw.owner instanceof ChannelShape) {
-        // show the sibling channel so a loopback can be drawn onto it
-        const sib = pw.owner.siblingChannel;
-        if (sib) {
-            sib.setVisible(true);
-            sib.hybridPorts.data[0].setVisible(true);
-        }
-    }
+    syncPortVisibility(app.view);
 }
 
 function onPortDragEnd() {
     if (!dragState.active) return;
     dragState.active = false;
-    const pw = dragState.port;
     dragState.port = null;
-
-    if (pw.owner instanceof ChannelShape) {
-        const sib = pw.owner.siblingChannel;
-        if (sib && sib.hybridPorts.data[0].connections.data.length === 0) {
-            sib.setVisible(false);
-            sib.hybridPorts.data[0].setVisible(false);
-        }
-    }
+    syncPortVisibility(app.view);
 }
 
 function onEdgeConnected(conn) {
-    for (const pw of [conn.sourcePort, conn.targetPort]) {
-        if (!pw) continue;
-        pw.setVisible(false);
-        const owner = pw.owner;
-        if (owner instanceof ChannelShape && owner.siblingChannel) {
-            owner.siblingChannel.setVisible(false);
-        }
-    }
     // loopback (both ends on the same channel position): draw a small loop so
     // the connection stays visible
     const s = conn.start, t = conn.end;
@@ -294,18 +287,41 @@ function onEdgeConnected(conn) {
             { x: s.x - 25, y: s.y - 5 },
         ]);
     }
+    syncPortVisibility(app.view);
 }
 
-function onEdgeDisconnected(conn) {
-    for (const pw of [conn.sourcePort, conn.targetPort]) {
-        if (!pw) continue;
-        pw.setVisible(true);
-        const owner = pw.owner;
-        if (owner instanceof ChannelShape) {
-            if (owner.siblingChannel) owner.siblingChannel.setVisible(false);
-            else owner.setVisible(false);
-        }
+function onEdgeDisconnected() {
+    syncPortVisibility(app.view);
+}
+
+// Port and channel visibility follow from the edges alone: connected ports are
+// hidden, a channel shows its sibling box unless its primary port is in use,
+// and the primary box only appears while a loopback is being dragged from the
+// sibling. Changes are tagged so the history skips them.
+export function syncPortVisibility(view) {
+    const graph = view.graph;
+    const connected = new Set();
+    for (const edge of graph.getEdges()) {
+        const ends = [edge.getSource(), edge.getTarget()];
+        if (!ends.every((e) => e && e.cell && e.port)) continue;
+        for (const e of ends) connected.add(`${typeof e.cell === 'string' ? e.cell : e.cell.id}|${e.port}`);
     }
+    const isConnected = (pw) => connected.has(`${pw.owner.cell.id}|${pw.id}`);
+    const options = { derived: true };
+    const visit = (w) => {
+        if (!graph.hasCell(w.cell)) return;
+        for (const pw of w.hybridPorts.data) pw.setVisible(!isConnected(pw), options);
+        if (w instanceof ChannelShape && w.siblingChannel) {
+            const primary = w.isPrimary ? w : w.siblingChannel;
+            const sibling = primary.siblingChannel;
+            const free = !isConnected(primary.port) && !isConnected(sibling.port);
+            const dragging = dragState.active && dragState.port?.owner === sibling;
+            if (w === primary) w.setVisible(free && dragging, options);
+            else w.setVisible(!isConnected(primary.port), options);
+        }
+        for (const child of w.childWrappers.values()) visit(child);
+    };
+    for (const w of view.figures.data) visit(w);
 }
 
 // Right-click menu on connections: colors, router, delete.
@@ -314,7 +330,7 @@ function showEdgeMenu(e, conn) {
     const clientY = e.clientY ?? e.originalEvent?.clientY ?? 0;
     openCustomMenu('.custom-menu.edge', clientX, clientY, (action) => {
         const targets = app.view.lines.data.filter((l) => l === conn || l.isSelected());
-        for (const line of targets) {
+        undoStep(() => targets.forEach((line) => {
             switch (action) {
                 case 'red': case 'yellow': case 'green': case 'blue':
                     line.setColor(ColorEnum[action]);
@@ -331,6 +347,6 @@ function showEdgeMenu(e, conn) {
                     break;
                 }
             }
-        }
+        }));
     });
 }

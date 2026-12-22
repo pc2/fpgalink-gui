@@ -60,3 +60,14 @@ export class CommandCollection {
         graph.stopBatch('command');
     }
 }
+
+// Runs fn as a single undo step; nested steps merge into the outer one.
+export function undoStep(fn) {
+    const graph = app.view.graph;
+    graph.startBatch('command');
+    try {
+        return fn();
+    } finally {
+        graph.stopBatch('command');
+    }
+}

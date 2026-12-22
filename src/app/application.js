@@ -2,7 +2,6 @@ import { app } from './state.js';
 import { View } from './view.js';
 import { Toolbar } from './toolbar.js';
 import { OverlayMenu } from './selection.js';
-import { setDefaultRouting as applyDefaultRouting } from './connections.js';
 import { NODE_TEMPLATES, nodeTypeId } from './nodetypes.js';
 
 export class Application {
@@ -56,9 +55,5 @@ export class Application {
                 window.addEventListener('pointerup', onUp);
             });
         }
-    }
-
-    setDefaultRouting(router, connector) {
-        applyDefaultRouting(router, connector);
     }
 }

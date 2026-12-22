@@ -23,7 +23,7 @@ For more detailed information about FPGA-to-FPGA networking, please refer to the
 
 
 - **Editing and Configuring**:
-   - Utilize the **Undo** and **Redo** buttons at the top left corner to adjust your design as needed.
+   - Utilize the **Undo** and **Redo** buttons at the top left corner, or **Ctrl/Cmd+Z** and **Ctrl/Cmd+Shift+Z** (**Ctrl+Y**), to adjust your design as needed. Every edit, including an import or a node option, is a single undo step.
    - Click a node to open its overlay menu (rotate, delete, predefined connection options); click a connection to select it and delete it with the **✕** button or the **Delete** key.
    - Drag a box on the empty canvas to select several nodes, switches and labels (hold **Shift**, **Ctrl** or **Cmd** to add to the selection). Dragging any selected element moves the whole selection; the rotate and **✕** buttons act on all selected elements, and a rotated group keeps its arrangement and its top-left corner.
    - Once your configuration is complete, use the following options to save or share it:

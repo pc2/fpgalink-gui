@@ -1,5 +1,6 @@
 import { app } from './state.js';
 import { NodeShape, FPGAShape, Label } from './shapes.js';
+import { undoStep } from './commands.js';
 
 const HOSTNAME_RE = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
 
@@ -72,13 +73,6 @@ function headerBBox(cell) {
     return { x: p.x + bg.x, y: p.y + bg.y, width: bg.width, height: bg.height };
 }
 
-function asUndoStep(fn) {
-    const graph = app.view.graph;
-    graph.startBatch('command');
-    fn();
-    graph.stopBatch('command');
-}
-
 export function initEditing(view) {
     view.graph.on('node:dblclick', ({ cell }) => {
         if (app.readOnly) return;
@@ -86,21 +80,21 @@ export function initEditing(view) {
         if (wrapper instanceof Label) {
             openEditor(cell.getBBox(), {
                 value: wrapper.getText(),
-                commit: (value) => asUndoStep(() => wrapper.setText(value)),
+                commit: (value) => undoStep(() => wrapper.setText(value)),
             });
         } else if (wrapper instanceof NodeShape) {
             openEditor(headerBBox(cell), {
                 value: wrapper.getHostname(),
                 placeholder: 'hostname',
                 commit: (value) => validateHostname(wrapper, value)
-                    || asUndoStep(() => wrapper.setHostname(value)),
+                    || undoStep(() => wrapper.setHostname(value)),
             });
         } else if (wrapper instanceof FPGAShape) {
             openEditor(headerBBox(cell), {
                 value: wrapper.getBdf(),
                 placeholder: '0000:3b:00.0',
                 commit: (value) => validateBdf(wrapper, value)
-                    || asUndoStep(() => wrapper.setBdf(value)),
+                    || undoStep(() => wrapper.setBdf(value)),
             });
         }
     });

@@ -2,6 +2,7 @@ import { app } from './state.js';
 import { NodeShape, Label } from './shapes.js';
 import { OrientationEnum } from './enums.js';
 import { delete_connections, connectBasedOnConfig, openCustomMenu, deleteFigures } from './util.js';
+import { undoStep } from './commands.js';
 
 // Floating toolbar shown on the selected figure (delete / rotate / options),
 // replacing draw2d's SelectionMenuPolicy overlay.
@@ -148,39 +149,43 @@ export class OverlayMenu {
                     continueAction = confirm("The current connections will be deleted, do you want to continue?");
                 }
                 if (!continueAction) return;
-
-                delete_connections(node_connections, app.view);
-
-                switch (action) {
-                    case "loopback":
-                        connectBasedOnConfig([figure], "loopback");
-                        break;
-                    case "channel":
-                        connectBasedOnConfig([figure], "channel");
-                        break;
-                    case "clear":
-                        break;
-                    case "front":
-                        figure.toFront();
-                        break;
-                    case "back":
-                        figure.toBack();
-                        break;
-                    default:
-                        app.toolbar.createNodesAndConnections(action, 1, [figure], []);
-                        break;
-                }
+                undoStep(() => this.applyNodeOption(figure, action, node_connections));
             }, { hide: figure.getCardCount() === 2 ? [] : ['pair'] });
         } else if (figure instanceof Label) {
             openCustomMenu('.custom-menu.label', x, y, (action) => {
                 const color = action.split("-")[1];
-                if (action.startsWith("bg")) {
-                    figure.setBackgroundColor(color);
-                    figure.setColor(color);
-                } else {
-                    figure.setFontColor(color);
-                }
+                undoStep(() => {
+                    if (action.startsWith("bg")) {
+                        figure.setBackgroundColor(color);
+                        figure.setColor(color);
+                    } else {
+                        figure.setFontColor(color);
+                    }
+                });
             });
+        }
+    }
+
+    applyNodeOption(figure, action, node_connections) {
+        delete_connections(node_connections, app.view);
+        switch (action) {
+            case "loopback":
+                connectBasedOnConfig([figure], "loopback");
+                break;
+            case "channel":
+                connectBasedOnConfig([figure], "channel");
+                break;
+            case "clear":
+                break;
+            case "front":
+                figure.toFront();
+                break;
+            case "back":
+                figure.toBack();
+                break;
+            default:
+                app.toolbar.createNodesAndConnections(action, 1, [figure], []);
+                break;
         }
     }
 }

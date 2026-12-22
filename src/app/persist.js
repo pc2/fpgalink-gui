@@ -1,7 +1,7 @@
 import { app } from './state.js';
 import { NodeShape, SwitchShape, Label, ChannelShape } from './shapes.js';
 import { OrientationEnum, ColorEnum, pad_node_name } from './enums.js';
-import { ROUTINGS, setDefaultRouting } from './connections.js';
+import { ROUTINGS, selectRouting } from './connections.js';
 import { CommandAdd } from './commands.js';
 import { parseNodeType } from './nodetypes.js';
 
@@ -94,10 +94,7 @@ export function applyState(state) {
     const coord = (v, fallback) => v === '' || v === undefined ? fallback : Number(v);
 
     const routing = state.routing?.[0]?.[0];
-    if (ROUTINGS[routing]) {
-        document.getElementById('connection_router').value = routing;
-        setDefaultRouting(ROUTINGS[routing].router, ROUTINGS[routing].connector);
-    }
+    if (ROUTINGS[routing]) selectRouting(routing);
 
     const nodes = (state.nodes || []).map(([type, x, y, o, hostname, ...bdfs], i) => {
         const nodeType = parseNodeType(type);

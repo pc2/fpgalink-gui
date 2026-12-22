@@ -3,7 +3,7 @@ import { ColorEnum, ColorRGBToName, OrientationEnum, pad_node_name } from './enu
 import { guessNodeType, pickNodeType, PRESET_NODE_TYPE, nodeTypeId } from './nodetypes.js';
 import { NodeShape, SwitchShape, TorusSquare, ChannelShape } from './shapes.js';
 import { HoverConnection, applyDirectRouter } from './connections.js';
-import { CommandAdd, CommandDelete, CommandCollection } from './commands.js';
+import { CommandAdd, CommandDelete, CommandCollection, undoStep } from './commands.js';
 import { checkIfTorusView } from './util.js';
 
 export class Toolbar {
@@ -192,6 +192,10 @@ export class Toolbar {
     }
 
     srunApply(srun_raw, nodeType) {
+        undoStep(() => this.srunBuild(srun_raw, nodeType));
+    }
+
+    srunBuild(srun_raw, nodeType) {
         if (!srun_raw) return;
         // Slurm environment form: FPGALINK0=n2fpga03:acl1:ch0-...
         srun_raw = srun_raw.replace(/FPGALINK\d+=/g, '--fpgalink=');
