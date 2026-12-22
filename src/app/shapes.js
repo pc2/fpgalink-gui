@@ -1,5 +1,6 @@
 import { Graph, Node } from '@antv/x6';
 import { OrientationEnum, pad_node_name } from './enums.js';
+import { nodeTypeId } from './nodetypes.js';
 import { Port, FigureSet } from './view.js';
 import { app } from './state.js';
 
@@ -389,15 +390,16 @@ export class FPGAShape extends FigureBase {
     }
 }
 
-// Blue-headed node containing 2 (Intel) or 3 (Xilinx) FPGAs.
+// Blue-headed node containing `cards` FPGAs with `ports` channels each.
 export class NodeShape extends FigureBase {
-    constructor({ orientation = OrientationEnum.east, index = 0 } = {}) {
+    constructor({ cards, ports, orientation = OrientationEnum.east, index = 0 }) {
         const cell = Node.create({ shape: 'fpga-node', width: CH_W, height: NODE_LABEL_H });
         super(cell, 'NodeShape', 'NodeShape');
         this.orientation = orientation;
         this.fpgas = [];
         cell.setData({ index, hostname: '' });
         this.updateLabel();
+        for (let f = 0; f < cards; f++) this.addFPGA("acl" + f, ports);
         this.layout();
     }
 
@@ -461,7 +463,9 @@ export class NodeShape extends FigureBase {
 
     getFPGAs() { return new FigureSet(this.fpgas); }
 
-    getType() { return this.fpgas.length == 3 ? "Xilinx" : "Intel"; }
+    getCardCount() { return this.fpgas.length; }
+    getPortCount() { return this.fpgas[0].channels.length / 2; }
+    getType() { return nodeTypeId({ cards: this.getCardCount(), ports: this.getPortCount() }); }
 
     getChannelPorts() {
         const ports = [];

@@ -7,9 +7,12 @@ For more detailed information about FPGA-to-FPGA networking, please refer to the
 ## Using the Tool
 
 - On the left sidebar, you’ll find various components:
-   - **Intel Nodes**: Drag and drop to add Intel FPGA nodes to the workspace.
-   - **Xilinx Nodes**: Drag and drop to add Xilinx FPGA nodes.
-   - **Ethernet Switches**: Drag and drop to add Ethernet switches to the network.
+   - **Nodes**: Drag and drop to add FPGA nodes to the workspace. A node is defined only by its number of FPGA cards and ports per card; the palette offers these templates:
+     - Intel Stratix 10 Node: 2 cards × 4 ports (`2x4`)
+     - Xilinx Alveo U280 Node: 3 cards × 2 ports (`3x2`)
+     - V80 Node: 1 card × 4 ports (`1x4`)
+     - Agilex Node: 1 card × 3 ports (`1x3`)
+   - **Ethernet Switches**: Drag and drop to add Ethernet switches to the network. Any node can be connected to a switch.
    - **Custom Labels**: Annotate your design with custom labels for easier identification of nodes and connections.
    - **Grid Toggle**: Enable or disable grid view to aid in node placement.
    - **Connection Types**: Select from different types of connections via the dropdown menu to tailor the     network design to your needs.
@@ -35,7 +38,8 @@ For more detailed information about FPGA-to-FPGA networking, please refer to the
 
 
 - **Importing and Exporting Configurations**:
-    - To visualize an existing configuration, use the **Import Intel** or **Import Xilinx** buttons to import a command and render it within the GUI.
+    - To visualize an existing configuration, use the **Import** button to import a command and render it within the GUI. The node type is derived from the FPGAs and channels the command uses; if several templates fit, you are asked to pick one.
+    - The Ring, Torus and Clique topologies are defined for Stratix 10 nodes (`2x4`); Pair works for any node with 2 cards.
 
 ## Development
 
@@ -53,7 +57,7 @@ To deploy as a static site (e.g. GitHub Pages), build and publish the contents o
 
 URL parameters:
 
-- `nodes`, `switches`, `labels`, `links`, `routing`: a full configuration as produced by **Copy URL**, readable and editable by hand, e.g. `?nodes=intel,,,,host1,:91,:92;intel&links=n00:acl0:ch0-n01:acl0:ch0,red`. The format is documented in `src/app/persist.js`.
-- `import`: an srun command or `--fpgalink` list, optionally with `node-type=intel|xilinx`.
+- `nodes`, `switches`, `labels`, `links`, `routing`: a full configuration as produced by **Copy URL**, readable and editable by hand, e.g. `?nodes=2x4,,,,host1,:91,:92;1x3&links=n00:acl0:ch0-n01:acl0:ch2,red`. The format is documented in `src/app/persist.js`.
+- `import`: an srun command or `--fpgalink` list, optionally with `node-type=<cards>x<ports>` (e.g. `2x4`; `intel` and `xilinx` are accepted as `2x4` and `3x2`).
 - `embed=1`: read-only view without sidebar and toolbar, fitted to the window.
 

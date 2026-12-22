@@ -4,7 +4,7 @@ import './styles/application.css';
 
 import { app } from './app/state.js';
 import { Application } from './app/application.js';
-import { NodeTypeEnum } from './app/enums.js';
+import { parseNodeType, guessNodeType, LEGACY_NODE_TEMPLATES } from './app/nodetypes.js';
 import { initConnections, ROUTINGS } from './app/connections.js';
 import { CommandAttr, CommandCollection } from './app/commands.js';
 import {
@@ -58,7 +58,6 @@ document.addEventListener("DOMContentLoaded", function () {
     app.hooks.cellChanged();
 
     // ?nodes=&links=... restores a shared layout, ?import= builds one from an srun command.
-    let srun_cmd = "";
     if (hasState(window.location.search)) {
         try {
             applyState(decodeState(window.location.search));
@@ -72,42 +71,20 @@ document.addEventListener("DOMContentLoaded", function () {
             const urlParams = new URLSearchParams(get_decoded);
 
             if (urlParams.has('import')) {
-                srun_cmd = urlParams.get('import');
                 // special case: replace eth with eth00
-                srun_cmd = srun_cmd.replace(/eth(?!\d{2})/g, 'eth00');
-
-                let get_node_type = "";
-                if (urlParams.has('node-type') &&
-                    (urlParams.get('node-type') == NodeTypeEnum.intel ||
-                        urlParams.get('node-type') == NodeTypeEnum.xilinx)) {
-                    get_node_type = urlParams.get('node-type');
-                } else {
-                    // heuristic: acl2 -> Xilinx, ch2/ch3 -> Intel
-                    if (srun_cmd.indexOf("acl2") > -1) get_node_type = NodeTypeEnum.xilinx;
-                    if (srun_cmd.indexOf("ch2") > -1 || srun_cmd.indexOf("ch3") > -1) get_node_type = NodeTypeEnum.intel;
-                    if (get_node_type == "") {
-                        document.getElementById("prompt-node-type").showModal();
-                    }
-                }
-
-                if (get_node_type != "") {
-                    app.toolbar.srunApply(srun_cmd, get_node_type);
-                }
+                const srun_cmd = urlParams.get('import').replace(/eth(?!\d{2})/g, 'eth00');
+                const nodeType = parseNodeType(urlParams.get('node-type'))
+                    || guessNodeType(srun_cmd, LEGACY_NODE_TEMPLATES) || undefined;
+                app.toolbar.srunImport(srun_cmd, nodeType).catch((e) => {
+                    console.log(e);
+                    alert("error parsing srun command from GET request.");
+                });
             }
         } catch (e) {
             console.log(e);
             alert("error parsing srun command from GET request.");
         }
     }
-
-    document.getElementById("prompt-node-type-intel").addEventListener("click", () => {
-        document.getElementById("prompt-node-type").close();
-        app.toolbar.srunApply(srun_cmd, NodeTypeEnum.intel);
-    });
-    document.getElementById("prompt-node-type-xilinx").addEventListener("click", () => {
-        document.getElementById("prompt-node-type").close();
-        app.toolbar.srunApply(srun_cmd, NodeTypeEnum.xilinx);
-    });
 
     // Tutorial buttons open the same page with ?tutorial=<type>
     document.querySelectorAll(".tutorial-btn").forEach((btn) => {

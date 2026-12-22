@@ -22,14 +22,6 @@
                 <strong>Elements</strong>
             </p>
             <div class="elements">
-                <div data-type="node-intel" id="intel-node" data-shape="east"
-                    class="palette_node_element">
-                    Intel Stratix 10
-                    Node</div>
-                <div data-type="node-xilinx" id="xilinx-node" data-shape="east"
-                    class="palette_node_element">
-                    Xilinx Alveo U280
-                    Nodes</div>
                 <div data-type="node-ethernet-switch" id="ethernet-switch" data-shape="north"
                     class="palette_node_element">Ethernet
                     Switch</div>
@@ -92,7 +84,7 @@
         <div class="title">Configure Connection:</div>
         <ul>
             <li data-action="loopback">Loopback</li>
-            <li class="intel-only" data-action="pair">Pair</li>
+            <li data-action="pair">Pair</li>
             <li data-action="channel">Channel i to i + 1</li>
         </ul>
         <ul>
@@ -116,7 +108,7 @@
             <li data-action="bg-green">Green</li>
             <li data-action="bg-blue">Blue</li>
         </ul>
-        <div class="intel-only title">Change text color:</div>
+        <div class="title">Change text color:</div>
         <ul>
             <li data-action="t-black">Black</li>
             <li data-action="t-white">White</li>
@@ -146,11 +138,8 @@
     </div>
 
     <dialog id="prompt-node-type" role="dialog" aria-labelledby="prompt-dialog-heading">
-        Node type (intel or xilinx) unclear. Select<br />
-        <p>
-            <button id="prompt-node-type-intel" name="intel">intel</button>
-            <button id="prompt-node-type-xilinx" name="xilinx">xilinx</button>
-        </p>
+        Node type unclear. Select<br />
+        <p class="choices"></p>
     </dialog>
 
     <!-- Custom Topologies Modals -->

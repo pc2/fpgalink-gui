@@ -85,7 +85,7 @@ const steps = {
         },
         "createNode": {
             title: 'Create a Node',
-            description: 'Ethernet switches are only allowed to be connected to Xilinx nodes. Lets create one!',
+            description: 'Ethernet switches can be connected to any node. Lets create one!',
         },
         "setConnections": {
             title: 'Set Connections',

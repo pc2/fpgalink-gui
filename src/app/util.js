@@ -1,6 +1,7 @@
 import { app } from './state.js';
 import { NodeShape, SwitchShape, Label } from './shapes.js';
 import { CommandAdd, CommandDelete, CommandCollection } from './commands.js';
+import { parseNodeType, PRESET_NODE_TYPE } from './nodetypes.js';
 
 export function generate_fpgalink_output(channel) {
     let fpgalink = "";
@@ -24,28 +25,6 @@ export function get_number_of_fpga_nodes(figures) {
 
 export function get_number_of_switch_nodes(figures) {
     return figures.data.filter((f) => f.NAME == "SwitchShape").length;
-}
-
-export function toggle_all_switch_ports(figures, isVisible) {
-    for (const figure of figures) {
-        if (figure instanceof SwitchShape) {
-            figure.hybridPorts.data.forEach((port) => port.setVisible(isVisible));
-        }
-    }
-}
-
-export function toggle_all_intel_ports(figures, isVisible) {
-    for (const figure of figures) {
-        if (figure instanceof NodeShape && figure.getType() == "Intel") {
-            for (const p of figure.getChannelPorts()) {
-                if (!isVisible) {
-                    p.setVisible(false);
-                } else if (!p.connections.data.length && p.parent.siblingChannel) {
-                    p.setVisible(true);
-                }
-            }
-        }
-    }
 }
 
 export function delete_connections(connections, canvas, addToStack = true) {
@@ -84,9 +63,8 @@ function renumberFigures() {
 }
 
 export function connectBasedOnConfig(nodes, config, eth_switch) {
-    const nodeType = nodes[0].getType();
-    const nbOfFPGAs = nodeType == "Intel" ? 2 : 3;
-    const nbOfChannels = nodeType == "Intel" ? 4 : 2;
+    const nbOfFPGAs = Math.min(...nodes.map((n) => n.getCardCount()));
+    const nbOfChannels = Math.min(...nodes.map((n) => n.getPortCount()));
 
     for (let i = 0; i < nbOfFPGAs; i++) {
         for (let j = 0; j < nbOfChannels; j++) {
@@ -102,7 +80,7 @@ export function connectBasedOnConfig(nodes, config, eth_switch) {
                 const fpgalink_cmd = `${nodes[0].getName()}:acl${i}:ch${j}-${nodes[0].getName()}:acl${i}:ch${j}`;
                 app.toolbar.createNodesAndConnections(fpgalink_cmd, 2, nodes, []);
             } else if (config == "channel") {
-                if (j % 2 == 0) {
+                if (j % 2 == 0 && j + 1 < nbOfChannels) {
                     const fpgalink_cmd = `${nodes[0].getName()}:acl${i}:ch${j}-${nodes[0].getName()}:acl${i}:ch${j + 1}`;
                     app.toolbar.createNodesAndConnections(fpgalink_cmd, 1, nodes, []);
                 }
@@ -115,24 +93,15 @@ export function createNodes(type, shape, x, y) {
     const view = app.view;
     let figure = null;
 
+    // "node-2x4", or a template alias like "node-intel"
+    const nodeType = type.startsWith("node-") ? parseNodeType(type.substring(5)) : null;
+    if (nodeType) {
+        const node = new NodeShape({ ...nodeType, orientation: shape, index: view.getNextNodeIndex() });
+        view.getCommandStack().execute(new CommandAdd(view, node, x, y));
+        return node;
+    }
+
     switch (type) {
-        case "node-intel": {
-            const node = new NodeShape({ orientation: shape, index: view.getNextNodeIndex() });
-            node.addFPGA("acl0", 4);
-            node.addFPGA("acl1", 4);
-            view.getCommandStack().execute(new CommandAdd(view, node, x, y));
-            figure = node;
-            break;
-        }
-        case "node-xilinx": {
-            const node = new NodeShape({ orientation: shape, index: view.getNextNodeIndex() });
-            node.addFPGA("acl0", 2);
-            node.addFPGA("acl1", 2);
-            node.addFPGA("acl2", 2);
-            view.getCommandStack().execute(new CommandAdd(view, node, x, y));
-            figure = node;
-            break;
-        }
         case "label": {
             const label = new Label({ orientation: "north" });
             view.getCommandStack().execute(new CommandAdd(view, label, x, y));
@@ -214,7 +183,7 @@ export function createCustomTopology(ev, topo) {
     }
 
     const fpgalinkCmd = `-N ${nbNodes} --fpgalink=${topoType}`;
-    toolbar.srunApply(fpgalinkCmd, "intel");
+    toolbar.srunApply(fpgalinkCmd, PRESET_NODE_TYPE);
 
     closeModal(document.getElementById(topo + "-topology-modal"));
 }
@@ -229,15 +198,13 @@ export function closeModal(el) {
 
 // Shared helper for the .custom-menu popups: opens the menu at (x, y) in client
 // coordinates, calls onAction(data-action) for a clicked item, and closes when
-// clicking anywhere else.
-export function openCustomMenu(selector, x, y, onAction, { intelHidden = false, intelOnly = true } = {}) {
+// clicking anywhere else. Items whose data-action is in `hide` are hidden.
+export function openCustomMenu(selector, x, y, onAction, { hide = [] } = {}) {
     const menu = document.querySelector(selector);
     if (!menu) return;
-    if (intelOnly) {
-        menu.querySelectorAll('.intel-only').forEach((el) => {
-            el.style.display = intelHidden ? 'none' : '';
-        });
-    }
+    menu.querySelectorAll('li[data-action]').forEach((el) => {
+        el.style.display = hide.includes(el.dataset.action) ? 'none' : '';
+    });
     menu.style.display = 'block';
     menu.style.top = y + "px";
     menu.style.left = x + "px";

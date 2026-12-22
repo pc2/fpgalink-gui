@@ -1,5 +1,6 @@
 import { app } from './state.js';
-import { ColorEnum, ColorRGBToName, OrientationEnum, NodeTypeEnum, pad_node_name } from './enums.js';
+import { ColorEnum, ColorRGBToName, OrientationEnum, pad_node_name } from './enums.js';
+import { guessNodeType, pickNodeType, PRESET_NODE_TYPE, nodeTypeId } from './nodetypes.js';
 import { NodeShape, SwitchShape, TorusSquare, ChannelShape } from './shapes.js';
 import { HoverConnection, applyDirectRouter } from './connections.js';
 import { CommandAdd, CommandDelete, CommandCollection } from './commands.js';
@@ -36,21 +37,13 @@ export class Toolbar {
         importContainer.className = 'import-container';
         this.html.appendChild(importContainer);
 
-        this.srunImportIntelButton = document.createElement('button');
-        this.srunImportIntelButton.textContent = 'IMPORT INTEL';
-        this.srunImportIntelButton.addEventListener('click', () => {
+        this.srunImportButton = document.createElement('button');
+        this.srunImportButton.textContent = 'IMPORT';
+        this.srunImportButton.addEventListener('click', () => {
             const srun_raw = prompt("Enter command, f.e. srun", "FPGALINK0=n2fpga03:acl1:ch0-n2fpga03:acl1:ch1  FPGALINK1=n2fpga02:acl0:ch0-n2fpga02:acl0:ch1  FPGALINK2=n2fpga02:acl0:ch2-n2fpga02:acl0:ch3  FPGALINK3=n2fpga03:acl1:ch2-n2fpga03:acl1:ch3");
-            this.srunApply(srun_raw, NodeTypeEnum.intel);
+            if (srun_raw) this.srunImport(srun_raw);
         });
-        importContainer.appendChild(this.srunImportIntelButton);
-
-        this.srunImportXilinxButton = document.createElement('button');
-        this.srunImportXilinxButton.textContent = 'IMPORT XILINX';
-        this.srunImportXilinxButton.addEventListener('click', () => {
-            const srun_raw = prompt("Enter command, f.e. srun", " -N 2 --fpgalink=n01:acl1:ch1-n00:acl2:ch1 --fpgalink=n01:acl2:ch0-n01:acl2:ch1 --fpgalink=n00:acl1:ch0-n00:acl1:ch1 --fpgalink=n01:acl0:ch0-n01:acl0:ch1 --fpgalink=n00:acl0:ch0-n01:acl1:ch0 --fpgalink=n00:acl0:ch1-n00:acl2:ch0");
-            this.srunApply(srun_raw, NodeTypeEnum.xilinx);
-        });
-        importContainer.appendChild(this.srunImportXilinxButton);
+        importContainer.appendChild(this.srunImportButton);
 
         this.html.appendChild(this.delimiter());
 
@@ -189,8 +182,27 @@ export class Toolbar {
         }
     }
 
-    srunApply(srun_raw, node_type) {
+    // Imports with the given node type, guessed from the command or picked by the user.
+    srunImport(srun_raw, nodeType = guessNodeType(srun_raw)) {
+        if (nodeType) {
+            this.srunApply(srun_raw, nodeType);
+            return Promise.resolve();
+        }
+        return pickNodeType().then((picked) => picked && this.srunApply(srun_raw, picked));
+    }
+
+    srunApply(srun_raw, nodeType) {
         if (!srun_raw) return;
+        // Slurm environment form: FPGALINK0=n2fpga03:acl1:ch0-...
+        srun_raw = srun_raw.replace(/FPGALINK\d+=/g, '--fpgalink=');
+        if (/--fpgalink="?(clique|ring[ONZ]|torus\d)/.test(srun_raw) && nodeTypeId(nodeType) !== nodeTypeId(PRESET_NODE_TYPE)) {
+            alert(`The ring, torus and clique topologies require ${PRESET_NODE_TYPE.label}s.`);
+            return;
+        }
+        if (/--fpgalink="?pair/.test(srun_raw) && nodeType.cards !== 2) {
+            alert("The pair topology requires nodes with 2 FPGAs.");
+            return;
+        }
 
         const srun_N_needle = "-N ";
         let srun_N = -1;
@@ -205,7 +217,7 @@ export class Toolbar {
             srun_N = parseInt(srun_raw.substring(i + srun_N_needle.length, next_space));
         } else {
             // Pre-process "n2fpga.." node ids into "n.." names.
-            const regFPGA = /((n2fpga\d{2}):(acl[012]{1}):(ch[0123]{1})|eth\d{2})-((n2fpga\d{2}):(acl[012]{1}):(ch[0123]{1})|eth\d{2})/g;
+            const regFPGA = /((n2fpga\d{2}):(acl\d+):(ch\d+)|eth\d{2})-((n2fpga\d{2}):(acl\d+):(ch\d+)|eth\d{2})/g;
             let resultFPGA;
             const mapFPGA = new Map();
 
@@ -219,7 +231,7 @@ export class Toolbar {
                 srun_raw = srun_raw.replaceAll(host, pad_node_name(index));
             });
 
-            const reg = /((n\d{2,}):(acl[012]{1}):(ch[0123]{1})|eth\d{2})-((n\d{2,}):(acl[012]{1}):(ch[0123]{1})|eth\d{2})/g;
+            const reg = /((n\d{2,}):(acl\d+):(ch\d+)|eth\d{2})-((n\d{2,}):(acl\d+):(ch\d+)|eth\d{2})/g;
             let result;
             const mapN = new Map();
             const mapS = new Map();
@@ -257,14 +269,8 @@ export class Toolbar {
         for (i = 0; i < srun_N; i++) {
             let orientation = OrientationEnum.east;
             if (i % 2 == 1) orientation = OrientationEnum.west;
-            const node = new NodeShape({ orientation, index: this.view.getNextNodeIndex() });
+            const node = new NodeShape({ ...nodeType, orientation, index: this.view.getNextNodeIndex() });
             if (hostnames[i]) node.setHostname(hostnames[i]);
-
-            const num_fpgas = node_type == NodeTypeEnum.intel ? 2 : 3;
-            const num_channels = node_type == NodeTypeEnum.intel ? 4 : 2;
-            for (let f = 0; f < num_fpgas; f++) {
-                node.addFPGA("acl" + f, num_channels);
-            }
 
             fpganodes.push(node);
             this.view.getCommandStack().execute(new CommandAdd(this.view, node, pos_x, pos_y));
@@ -308,7 +314,7 @@ export class Toolbar {
                     const node = fpganodes[i];
                     const fpga0 = node.getFPGAFromFpgalink("acl0");
                     const fpga1 = node.getFPGAFromFpgalink("acl1");
-                    for (let k = 0; k < 4; k++) {
+                    for (let k = 0; k < node.getPortCount(); k++) {
                         this.connectChannels(fpga0.getChannelFromFpgalink("ch" + k), fpga1.getChannelFromFpgalink("ch" + k));
                     }
                 }

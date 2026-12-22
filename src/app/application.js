@@ -3,12 +3,25 @@ import { View } from './view.js';
 import { Toolbar } from './toolbar.js';
 import { OverlayMenu } from './selection.js';
 import { setDefaultRouting as applyDefaultRouting } from './connections.js';
+import { NODE_TEMPLATES, nodeTypeId } from './nodetypes.js';
 
 export class Application {
     constructor() {
         app.view = new View(document.getElementById('canvas'));
         app.toolbar = new Toolbar('toolbar', app, app.view);
         app.overlay = new OverlayMenu();
+
+        const switchElement = document.getElementById('ethernet-switch');
+        for (const template of NODE_TEMPLATES) {
+            const el = document.createElement('div');
+            el.className = 'palette_node_element';
+            el.id = template.elementId;
+            el.dataset.type = 'node-' + nodeTypeId(template);
+            el.dataset.shape = 'east';
+            el.textContent = template.label;
+            el.title = `${template.cards} FPGA${template.cards > 1 ? 's' : ''} with ${template.ports} ports each`;
+            switchElement.before(el);
+        }
 
         // Sidebar collapsible menus
         document.querySelectorAll('.menu .menu-header').forEach((header) => {

@@ -35,10 +35,6 @@ export const OrientationEnum = Object.freeze({
     }
 });
 
-export const NodeTypeEnum = Object.freeze({
-    "intel": "intel",
-    "xilinx": "xilinx"
-});
 
 // "0" -> "n00", "12" -> "n12"
 export function pad_node_name(num) {

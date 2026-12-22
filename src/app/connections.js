@@ -3,7 +3,6 @@ import { app } from './state.js';
 import { ColorEnum, hexToRgb } from './enums.js';
 import { SwitchShape, ChannelShape } from './shapes.js';
 import {
-    toggle_all_switch_ports, toggle_all_intel_ports,
     openCustomMenu,
 } from './util.js';
 import { CommandDelete } from './commands.js';
@@ -241,16 +240,7 @@ export function initConnections(view) {
 }
 
 function validatePortPair(sp, tp) {
-    const sSwitch = sp.owner instanceof SwitchShape;
-    const tSwitch = tp.owner instanceof SwitchShape;
-    if (sSwitch && tSwitch) return false;
-    if (sSwitch || tSwitch) {
-        // switch data ports only connect to Xilinx nodes
-        const other = sSwitch ? tp : sp;
-        const node = other.owner instanceof ChannelShape ? other.owner.getFPGA().getNode() : null;
-        return node ? node.getType() === 'Xilinx' : false;
-    }
-    return true; // channel to channel
+    return !(sp.owner instanceof SwitchShape && tp.owner instanceof SwitchShape);
 }
 
 function onPortDragStart(cell, portId) {
@@ -258,20 +248,14 @@ function onPortDragStart(cell, portId) {
     if (!pw) return;
     dragState.active = true;
     dragState.port = pw;
-    const figures = app.view.figures.data;
 
     if (pw.owner instanceof ChannelShape) {
-        if (pw.owner.getFPGA().getNode().getType() == 'Intel') {
-            toggle_all_switch_ports(figures, false);
-        }
         // show the sibling channel so a loopback can be drawn onto it
         const sib = pw.owner.siblingChannel;
         if (sib) {
             sib.setVisible(true);
             sib.hybridPorts.data[0].setVisible(true);
         }
-    } else if (pw.owner instanceof SwitchShape) {
-        toggle_all_intel_ports(figures, false);
     }
 }
 
@@ -280,19 +264,13 @@ function onPortDragEnd() {
     dragState.active = false;
     const pw = dragState.port;
     dragState.port = null;
-    const figures = app.view.figures.data;
 
     if (pw.owner instanceof ChannelShape) {
-        if (pw.owner.getFPGA().getNode().getType() == 'Intel') {
-            toggle_all_switch_ports(figures, true);
-        }
         const sib = pw.owner.siblingChannel;
         if (sib && sib.hybridPorts.data[0].connections.data.length === 0) {
             sib.setVisible(false);
             sib.hybridPorts.data[0].setVisible(false);
         }
-    } else if (pw.owner instanceof SwitchShape) {
-        toggle_all_intel_ports(figures, true);
     }
 }
 
@@ -354,5 +332,5 @@ function showEdgeMenu(e, conn) {
                 }
             }
         }
-    }, { intelOnly: false });
+    });
 }

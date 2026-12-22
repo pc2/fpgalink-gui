@@ -131,7 +131,7 @@ export class OverlayMenu {
                         app.toolbar.createNodesAndConnections(action, 1, [figure], []);
                         break;
                 }
-            }, { intelHidden: figure.getType() == "Xilinx" });
+            }, { hide: figure.getCardCount() === 2 ? [] : ['pair'] });
         } else if (figure instanceof Label) {
             openCustomMenu('.custom-menu.label', x, y, (action) => {
                 const color = action.split("-")[1];
@@ -141,7 +141,7 @@ export class OverlayMenu {
                 } else {
                     figure.setFontColor(color);
                 }
-            }, { intelOnly: false });
+            });
         }
     }
 }

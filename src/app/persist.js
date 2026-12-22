@@ -3,20 +3,22 @@ import { NodeShape, SwitchShape, Label, ChannelShape } from './shapes.js';
 import { OrientationEnum, ColorEnum, pad_node_name } from './enums.js';
 import { ROUTINGS, setDefaultRouting } from './connections.js';
 import { CommandAdd } from './commands.js';
+import { parseNodeType } from './nodetypes.js';
 
 // Share-link query parameters. Records are separated by ";", fields by ",";
 // trailing empty fields are omitted, "," ";" "&" "%" etc. in text are
 // percent-encoded.
 //   routing=manhattan                         global routing (default spline)
-//   nodes=type,x,y,orientation,hostname,bdf0,bdf1[,bdf2]
+//   nodes=type,x,y,orientation,hostname,bdf0,bdf1,...
 //                                             in index order (n00, n01, ...);
-//                                             type intel|xilinx, empty x/y and
-//                                             orientation get a default layout
+//                                             type <cards>x<ports>, e.g. 2x4;
+//                                             empty x/y and orientation get a
+//                                             default layout
 //   switches=x,y,orientation                  in number order (eth00, ...)
 //   labels=x,y,text,background,fontcolor
 //   links=n00:acl0:ch0-eth00,color,routing     color red|yellow|green|blue|hex,
 //                                             routing as in the settings menu
-// Example: ?nodes=intel,20,20,east,host1,:91,:92;intel,620,20,west
+// Example: ?nodes=2x4,20,20,east,host1,:91,:92;1x3,620,20,west
 //          &links=n00:acl0:ch0-n01:acl0:ch0,red
 
 const PARAMS = ['routing', 'nodes', 'switches', 'labels', 'links'];
@@ -49,7 +51,7 @@ export function serializeState() {
     if (routing !== 'spline') state.routing = [[routing]];
 
     state.nodes = nodes.map((node) => [
-        node.getType().toLowerCase(), round(node.x), round(node.y), node.getOrientation(),
+        node.getType(), round(node.x), round(node.y), node.getOrientation(),
         node.getHostname(), ...node.fpgas.map((f) => f.getBdf()),
     ]);
 
@@ -98,9 +100,9 @@ export function applyState(state) {
     }
 
     const nodes = (state.nodes || []).map(([type, x, y, o, hostname, ...bdfs], i) => {
-        const node = new NodeShape({ orientation: orientation(o, i % 2 ? OrientationEnum.west : OrientationEnum.east), index: i });
-        const xilinx = type === 'xilinx';
-        for (let f = 0; f < (xilinx ? 3 : 2); f++) node.addFPGA('acl' + f, xilinx ? 2 : 4);
+        const nodeType = parseNodeType(type);
+        if (!nodeType) throw new Error('invalid node type: ' + type);
+        const node = new NodeShape({ ...nodeType, orientation: orientation(o, i % 2 ? OrientationEnum.west : OrientationEnum.east), index: i });
         if (hostname) node.setHostname(hostname);
         bdfs.forEach((bdf, f) => {
             if (bdf && node.fpgas[f]) node.fpgas[f].setBdf(bdf);

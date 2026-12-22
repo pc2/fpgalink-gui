@@ -93,7 +93,7 @@ async function edgeGeometry(page) {
     check('page loads without errors', errors.length === 0, errors.join(' | '));
     check('X6 svg canvas exists', await page.locator('#canvas svg').count() === 1);
     check('toolbar buttons rendered', await page.locator('#toolbar button').count() >= 5);
-    check('palette elements present', await page.locator('.palette_node_element').count() === 4);
+    check('palette elements present', await page.locator('.palette_node_element').count() === 6);
 
     // drag & drop an intel node from the palette
     const dropped = await page.evaluate(() => {
@@ -176,7 +176,7 @@ async function edgeGeometry(page) {
     const exportVal = await page.evaluate(() => document.getElementById('srunExportInput').value);
     check('pair: fpgalink export generated', exportVal.includes('--fpgalink=n00:acl0:ch0-n00:acl1:ch0'), exportVal.slice(0, 80));
     const urlVal = await page.evaluate(() => document.getElementById('urlExportInput').value);
-    check('pair: URL export generated', urlVal.includes('?nodes=intel,') && urlVal.includes('links=n00:acl0:ch0-n00:acl1:ch0'), urlVal.slice(0, 120));
+    check('pair: URL export generated', urlVal.includes('?nodes=2x4,') && urlVal.includes('links=n00:acl0:ch0-n00:acl1:ch0'), urlVal.slice(0, 120));
 
     // undo / redo
     await page.click('text=Undo');
@@ -504,7 +504,7 @@ let sharedState = null;
     const exportVal = await page.evaluate(() => document.getElementById('srunExportInput').value);
     check('names: --fpgalink export stays logical', exportVal.includes('n00:acl0:ch0-n01:acl0:ch0') && !exportVal.includes('fpga-0001'), exportVal);
     sharedUrl = await page.evaluate(() => document.getElementById('urlExportInput').value);
-    check('names: share URL is readable', /nodes=intel,\d+,\d+,east,fpga-0001,0000:3b:00.0;/.test(sharedUrl) && sharedUrl.includes('labels=') && sharedUrl.includes('rack%204'), sharedUrl);
+    check('names: share URL is readable', /nodes=2x4,\d+,\d+,east,fpga-0001,0000:3b:00.0;/.test(sharedUrl) && sharedUrl.includes('labels=') && sharedUrl.includes('rack%204'), sharedUrl);
     const embedVal = await page.evaluate(() => document.getElementById('embedExportInput').value);
     check('names: embed snippet', embedVal.startsWith('<iframe src="') && embedVal.includes('&amp;embed=1'), embedVal.slice(0, 80));
     sharedState = sharedUrl.split('?')[1];
@@ -572,7 +572,7 @@ let sharedState = null;
         };
     });
     check('hand-written link builds the topology', JSON.stringify(r) === JSON.stringify({
-        types: ['Intel', 'Xilinx'], host: 'host1', bdfs: [':91', ':92'], label: 'a,b;c&d',
+        types: ['2x4', '3x2'], host: 'host1', bdfs: [':91', ':92'], label: 'a,b;c&d',
         edges: 2, routers: ['draw2d', 'normal'], colors: ['#00a8f0', '#b9dd69'],
     }), JSON.stringify(r));
     check('hand-written link: no errors', errors.length === 0, errors.join(' | '));
@@ -585,7 +585,7 @@ let sharedState = null;
     const { page, errors } = await newPage(url);
     check('embed: sidebar and toolbar hidden', !(await page.locator('#navigation').isVisible()) && !(await page.locator('#toolbar').isVisible()));
     const href = await page.getAttribute('a.open-editor', 'href');
-    check('embed: link to the editor without embed', href.includes('nodes=intel,') && href.includes(';') && !href.includes('embed'), href.slice(0, 80));
+    check('embed: link to the editor without embed', href.includes('nodes=2x4,') && href.includes(';') && !href.includes('embed'), href.slice(0, 80));
     const fitted = await page.evaluate(() => {
         const g = window.app.view.graph;
         const b = g.getContentBBox();
@@ -619,7 +619,92 @@ let sharedState = null;
     const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent(cmd) + '&node-type=intel');
     const hosts = await page.evaluate(() => window.app.view.figures.data.map((n) => n.getName() + '=' + n.getHostname()));
     check('import of real hostnames sets node hostnames', JSON.stringify(hosts) === '["n00=n2fpga03","n01=n2fpga07"]', JSON.stringify(hosts));
+    const exported = await page.evaluate(() => document.getElementById('srunExportInput').value.trim());
+    check('FPGALINK<n>= form imports its links', exported === '--fpgalink=n00:acl1:ch0-n01:acl1:ch1 --fpgalink=n01:acl0:ch0-n01:acl0:ch1', exported);
     check('hostname import: no errors', errors.length === 0, errors.join(' | '));
+    await page.close();
+}
+
+// --- 17. node templates: cards x ports ---
+{
+    const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html');
+    const types = await page.evaluate(() => {
+        const wrap = document.getElementById('canvas-wrap');
+        const rect = wrap.getBoundingClientRect();
+        [...document.querySelectorAll('.palette_node_element')].filter((el) => el.dataset.type.startsWith('node-') && el.id !== 'ethernet-switch')
+            .forEach((el, i) => {
+                const dt = new DataTransfer();
+                el.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+                wrap.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: rect.left + 50 + i * 250, clientY: rect.top + 50 }));
+            });
+        return window.app.view.figures.data.map((n) => [n.getType(), n.getChannelPorts().length / 2]);
+    });
+    check('templates: palette creates 2x4, 3x2, 1x4, 1x3', JSON.stringify(types) === '[["2x4",8],["3x2",6],["1x4",4],["1x3",3]]', JSON.stringify(types));
+
+    // any node can connect to a switch (Stratix 10 included)
+    const switchOk = await page.evaluate(() => {
+        const v = window.app.view;
+        const dt = new DataTransfer();
+        const wrap = document.getElementById('canvas-wrap');
+        const rect = wrap.getBoundingClientRect();
+        document.querySelector('#ethernet-switch').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+        wrap.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: rect.left + 400, clientY: rect.top + 500 }));
+        const sw = v.figures.data.find((f) => f.NAME === 'SwitchShape');
+        const stratix = v.figures.data[0];
+        const ch = stratix.fpgas[0].channels[1];
+        return window.app.hooks.validateConnection(ch.hybridPorts.data[0], sw.hybridPorts.data[0]);
+    });
+    check('templates: Stratix 10 node may connect to a switch', switchOk === true);
+
+    // node menu on the Agilex node: no Pair, channel i to i+1 leaves port 2 free
+    const header = await page.evaluate(() => {
+        const node = window.app.view.figures.data[3];
+        const p = node.cell.position();
+        return window.app.view.graph.localToClient(p.x + 20, p.y + 10);
+    });
+    await page.mouse.click(header.x, header.y);
+    await page.click('.overlayMenu .options');
+    check('templates: Pair hidden for 1-card nodes', !(await page.locator('.custom-menu.single li[data-action="pair"]').isVisible()));
+    await page.click('.custom-menu.single li[data-action="channel"]');
+    await page.waitForTimeout(250);
+    const chLinks = await page.evaluate(() => document.getElementById('srunExportInput').value.trim());
+    check('templates: channel i to i+1 on 3 ports', chLinks === '--fpgalink=n03:acl0:ch0-n03:acl0:ch1', chLinks);
+    check('templates: no errors', errors.length === 0, errors.join(' | '));
+
+    // share link round-trip of all templates
+    await page.waitForTimeout(300);
+    const url = await page.evaluate(() => document.getElementById('urlExportInput').value);
+    check('templates: share link lists node types', url.includes('nodes=2x4,') && url.includes(';3x2,') && url.includes(';1x4,') && url.includes(';1x3,'), url);
+    await page.close();
+}
+
+// --- 18. import picks the node template ---
+{
+    // only 2x4 holds acl1 + ch3
+    let { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent('--fpgalink=n00:acl1:ch3-n01:acl1:ch3'));
+    check('import: unique template chosen automatically', await page.evaluate(() => window.app.view.figures.data.map((n) => n.getType()).join()) === '2x4,2x4');
+    await page.close();
+
+    // old links without node-type keep choosing between Stratix 10 and U280 only
+    ({ page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent('--fpgalink=n00:acl0:ch2-n01:acl0:ch2')));
+    check('import: legacy link with ch2 stays Stratix 10', await page.evaluate(() => window.app.view.figures.data.map((n) => n.getType()).join()) === '2x4,2x4');
+    await page.close();
+
+    // the IMPORT button considers all templates: acl0 + ch2 fits 2x4, 1x4 and 1x3
+    ({ page, errors } = await newPage('http://localhost:' + PORT + '/index.html'));
+    page.once('dialog', (d) => d.accept('--fpgalink=n00:acl0:ch2-n01:acl0:ch2'));
+    await page.click('text=IMPORT');
+    check('import: ambiguous command opens the picker', await page.locator('#prompt-node-type[open] .choices button').count() === 4);
+    await page.click('#prompt-node-type button:has-text("Agilex")');
+    await page.waitForTimeout(100);
+    const r = await page.evaluate(() => ({ types: window.app.view.figures.data.map((n) => n.getType()).join(), edges: window.app.view.getLines().data.length }));
+    check('import: picked template used', r.types === '1x3,1x3' && r.edges === 1, JSON.stringify(r));
+    check('import picker: no errors', errors.length === 0, errors.join(' | '));
+    await page.close();
+
+    ({ page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent('-N 2 --fpgalink=n00:acl0:ch0-n01:acl0:ch3') + '&node-type=1x4'));
+    check('import: node-type=1x4', await page.evaluate(() => window.app.view.figures.data.map((n) => n.getType()).join()) === '1x4,1x4');
+    check('import node-type: no errors', errors.length === 0, errors.join(' | '));
     await page.close();
 }
 

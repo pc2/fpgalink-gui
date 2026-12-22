@@ -437,3 +437,9 @@ body.wide-driver-popup .driver-popover {
 .t-center {
   text-align: center;
 }
+
+#prompt-node-type .choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
