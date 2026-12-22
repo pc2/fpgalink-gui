@@ -53,7 +53,7 @@ npm install        # install dependencies
 npm run dev        # start the dev server (default: http://localhost:5173)
 npm run build      # production build into dist/
 npm run preview    # serve the production build locally
-npm run smoke      # headless Playwright smoke test against dist/ (requires npm run build first)
+npm test           # headless Playwright end-to-end tests against dist/ (requires npm run build first)
 ```
 
 To deploy as a static site (e.g. GitHub Pages), build and publish the contents of `dist/`; the app uses relative paths (`base: './'`), so it works from any sub-path. Example configurations live in `public/examples/` and can be loaded via URL, e.g. `index.html?import=-N%202%20--fpgalink%3Dpair&node-type=intel`.
