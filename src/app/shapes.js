@@ -65,7 +65,7 @@ Graph.registerNode('channel', {
         { tagName: 'text', selector: 'text' },
     ],
     attrs: {
-        body: { fill: 'none', stroke: '#1b1b1b', strokeWidth: 1, refWidth: '100%', refHeight: '100%' },
+        body: { fill: 'transparent', stroke: '#1b1b1b', strokeWidth: 1, refWidth: '100%', refHeight: '100%' },
         text: { refX: '50%', refY: '50%', textAnchor: 'middle', dominantBaseline: 'central', fontSize: 12, fill: '#4a4a4a' },
     },
     ports: { groups: { main: PORT_GROUP }, items: [] },

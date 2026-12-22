@@ -360,7 +360,7 @@ async function edgeGeometry(page) {
     await page.close();
 }
 
-// --- 11. default router, edge selection overlay and keyboard delete ---
+// --- 11. default router, link click menu and keyboard delete ---
 {
     const { page, errors } = await newPage('http://localhost:' + PORT + '/index.html?import=' + encodeURIComponent('-N 2 --fpgalink=pair') + '&node-type=intel');
     await page.waitForTimeout(400);
@@ -373,7 +373,7 @@ async function edgeGeometry(page) {
         routeInfo.router === 'draw2d' && routeInfo.vertices === 0,
         JSON.stringify(routeInfo));
 
-    // click on an edge (on a route vertex) selects it and shows the delete overlay
+    // click on an edge selects it and opens the link menu
     const edgeClick = async () => {
         const clickPt = await page.evaluate(() => {
             const edge = window.app.view.graph.getEdges()[0];
@@ -388,13 +388,13 @@ async function edgeGeometry(page) {
     };
 
     await edgeClick();
-    check('edge click shows delete overlay', await page.locator('.overlayMenu').isVisible());
+    check('edge click opens the link menu', await page.locator('.custom-menu.edge').isVisible() && !(await page.locator('.overlayMenu').isVisible()));
 
-    // overlay delete button removes the connection; undo restores it
-    await page.locator('.overlayMenuDeleteItem').click();
+    // menu delete removes the connection; undo restores it
+    await page.click('.custom-menu.edge li[data-action="delete"]');
     await page.waitForTimeout(150);
     let edges = await page.evaluate(() => window.app.view.getLines().data.length);
-    check('overlay delete button removes connection', edges === 7, `edges=${edges}`);
+    check('menu delete removes connection', edges === 7, `edges=${edges}`);
     await page.click('text=Undo');
     await page.waitForTimeout(150);
 
@@ -880,6 +880,103 @@ let sharedState = null;
     check('deleting a loopback shows the channel again', await shown() === true);
     check('shortcuts: no errors', errors.length === 0, errors.join(' | '));
     await page.close();
+}
+
+// --- 21. hover highlight, custom colors ---
+{
+    const url = `http://localhost:${PORT}/index.html?nodes=1x4,20,20,east;1x4,400,20,west&labels=200,400,hello&links=n00:acl0:ch0-n01:acl0:ch0;n00:acl0:ch1-n01:acl0:ch1`;
+    for (const embed of [false, true]) {
+        const { page, errors } = await newPage(url + (embed ? '&embed=1' : ''));
+        const tag = embed ? 'embed: ' : '';
+        const hovered = () => page.evaluate(() => window.app.view.getLines().data
+            .map((l, i) => (window.app.view.graph.findView(l.cell).container.classList.contains('hovered') ? i : null))
+            .filter((i) => i !== null).join());
+        const width = (i) => page.evaluate((i) => getComputedStyle(window.app.view.graph.findView(window.app.view.getLines().data[i].cell)
+            .container.querySelector('path:last-of-type')).strokeWidth, i);
+        const toClient = (x, y) => page.evaluate(([x, y]) => window.app.view.graph.localToClient(x, y), [x, y]);
+        const channelPoint = (n, ch) => page.evaluate(([n, ch]) => {
+            const b = window.app.view.figures.data[n].fpgas[0].channels[ch * 2 + 1].cell.getBBox();
+            return window.app.view.graph.localToClient(b.x + 20, b.y + b.height / 2);
+        }, [n, ch]);
+
+        let pt = await channelPoint(0, 1);
+        await page.mouse.move(pt.x, pt.y);
+        check(`${tag}hovering a channel highlights its link`, await hovered() === '1', await hovered());
+        check(`${tag}hover uses the selection width`, await width(1) === '5px', await width(1));
+        pt = await toClient(60, 30);
+        await page.mouse.move(pt.x, pt.y);
+        check(`${tag}hovering a node highlights all its links`, await hovered() === '0,1', await hovered());
+        const mid = await page.evaluate(() => { const v = window.app.view.graph.findView(window.app.view.getLines().data[0].cell); const p = v.getPointAtRatio(0.5); return window.app.view.graph.localToClient(p.x, p.y); });
+        const order = () => page.evaluate(() => [...window.app.view.graph.view.stage.children].map((c) => c.getAttribute('data-cell-id')).join());
+        await page.mouse.move(5, 900);
+        const order0 = await order();
+        pt = await channelPoint(0, 0);
+        await page.mouse.move(pt.x, pt.y);
+        const onTop = await page.evaluate(() => window.app.view.graph.view.stage.lastElementChild.getAttribute('data-cell-id') === window.app.view.getLines().data[0].cell.id);
+        check(`${tag}hovered link is drawn on top`, onTop);
+        await page.mouse.move(mid.x, mid.y);
+        check(`${tag}hovering a link highlights it`, await hovered() === '0', await hovered());
+        await page.mouse.move(5, 900);
+        check(`${tag}leaving clears the highlight`, await hovered() === '', await hovered());
+        check(`${tag}leaving restores the drawing order`, await order() === order0);
+        check(`${tag}hover: no errors`, errors.length === 0, errors.join(' | '));
+        if (embed) { await page.close(); continue; }
+
+        // left and right click open the same link menu on the clicked link
+        const menuOpen = () => page.locator('.custom-menu.edge').isVisible();
+        const selectedLinks = () => page.evaluate(() => window.app.view.selected.filter((w) => w.isConnection).length);
+        await page.mouse.click(mid.x, mid.y);
+        check('left click on a link opens the link menu', await menuOpen() && await selectedLinks() === 1);
+        check('link menu shows Color, Router and Delete', (await page.locator('.custom-menu.edge > ul > li:visible').allInnerTexts()).map((t) => t.trim().split('\n')[0]).join() === 'Color,Router,Delete');
+        check('submenus start closed', !(await page.locator('.custom-menu.edge li[data-action="blue"]').isVisible()));
+        await page.click('.custom-menu.edge li[data-submenu="color"]');
+        const sub = await page.evaluate(() => {
+            const parent = document.querySelector('.custom-menu.edge li[data-submenu="color"]').getBoundingClientRect();
+            const menu = document.querySelector('.custom-menu.edge li[data-submenu="color"] .submenu').getBoundingClientRect();
+            return { right: menu.left >= parent.right - 2, top: Math.abs(menu.top - parent.top) < 3 };
+        });
+        check('Color opens its submenu to the right', sub.right && sub.top, JSON.stringify(sub));
+        await page.click('.custom-menu.edge li[data-submenu="router"]');
+        check('Router replaces the Color submenu', await page.locator('.custom-menu.edge li[data-action="manhattan"]').isVisible()
+            && !(await page.locator('.custom-menu.edge li[data-action="blue"]').isVisible()));
+        await page.click('.custom-menu.edge li[data-action="manhattan"]');
+        check('Router submenu sets the link routing', await page.evaluate(() => window.app.view.getLines().data[0].cell.getConnector().name) === 'rounded');
+        await page.click('text=Undo');
+        await page.mouse.click(mid.x, mid.y);
+        await page.click('.custom-menu.edge li[data-submenu="color"]');
+        await page.click('.custom-menu.edge li[data-action="blue"]');
+        check('left click menu sets the color', (await page.evaluate(() => window.app.view.getLines().data[0].cell.attr('line/stroke'))).toLowerCase() === '#00a8f0');
+        await page.mouse.click(5, 900);
+        await page.mouse.click(mid.x, mid.y, { button: 'right' });
+        check('right click on a link selects it and opens the link menu', await menuOpen() && await selectedLinks() === 1);
+        await page.click('.custom-menu.edge li[data-action="delete"]');
+        check('right click menu deletes', await page.evaluate(() => window.app.view.getLines().data.length) === 1);
+        await page.click('text=Undo');
+        await page.mouse.click(5, 900);
+
+        // custom link color: right-click, Custom color, choose in the native picker
+        const choose = (hex) => page.evaluate((hex) => {
+            const input = document.querySelector('input.color-picker');
+            input.value = hex;
+            input.dispatchEvent(new Event('change'));
+        }, hex);
+        await page.mouse.click(mid.x, mid.y, { button: 'right' });
+        await page.click('.custom-menu.edge li[data-submenu="color"]');
+        await page.click('.custom-menu.edge li[data-action="custom"]');
+        await choose('#123abc');
+        const linkUrl = async () => { await page.waitForTimeout(250); return page.evaluate(() => document.getElementById('urlExportInput').value); };
+        check('custom link color is applied and shared', (await linkUrl()).includes('n00:acl0:ch0-n01:acl0:ch0,123abc'), await linkUrl());
+        await page.click('text=Undo');
+        check('custom link color undoes', !(await linkUrl()).includes('123abc'));
+
+        await page.evaluate(() => window.app.view.figures.data.find((f) => f.NAME === 'Label').select());
+        await page.click('.overlayMenu .options');
+        await page.click('.custom-menu.label li[data-action="t-custom"]');
+        await choose('#abcdef');
+        check('custom label text color is shared', (await linkUrl()).includes('labels=200,400,hello,,abcdef'), await linkUrl());
+        check('custom colors: no errors', errors.length === 0, errors.join(' | '));
+        await page.close();
+    }
 }
 
 await browser.close();

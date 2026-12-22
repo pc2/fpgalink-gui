@@ -1,7 +1,7 @@
 import { app } from './state.js';
 import { NodeShape, Label } from './shapes.js';
 import { OrientationEnum } from './enums.js';
-import { delete_connections, connectBasedOnConfig, openCustomMenu, deleteFigures } from './util.js';
+import { delete_connections, connectBasedOnConfig, openCustomMenu, deleteFigures, pickColor } from './util.js';
 import { undoStep } from './commands.js';
 
 // Floating toolbar shown on the selected figure (delete / rotate / options),
@@ -40,37 +40,23 @@ export class OverlayMenu {
     }
 
     showFor(w) {
+        // links use their click menu instead
+        if (w?.isConnection) w = [...app.view.selected].reverse().find((s) => !s.isConnection);
         if (!w) { this.hide(); return; }
         this.figure = w;
-        if (w.isConnection) {
-            // connections only get the delete button
-            this.rotateLeftBtn.style.display = 'none';
-            this.rotateRightBtn.style.display = 'none';
-            if (this.optionsBtn.parentNode) this.el.removeChild(this.optionsBtn);
-        } else {
-            this.rotateLeftBtn.style.display = '';
-            this.rotateRightBtn.style.display = '';
-            // options button only for nodes and labels
-            if (w instanceof NodeShape || w instanceof Label) {
-                if (!this.optionsBtn.parentNode) this.el.appendChild(this.optionsBtn);
-            } else if (this.optionsBtn.parentNode) {
-                this.el.removeChild(this.optionsBtn);
-            }
+        // options button only for nodes and labels
+        if (w instanceof NodeShape || w instanceof Label) {
+            if (!this.optionsBtn.parentNode) this.el.appendChild(this.optionsBtn);
+        } else if (this.optionsBtn.parentNode) {
+            this.el.removeChild(this.optionsBtn);
         }
         this.el.style.display = 'flex';
         this.positionFor(w);
     }
 
     positionFor(w) {
-        if (!w || !this.el || this.el.style.display === 'none') return;
+        if (!w || w.isConnection || !this.el || this.el.style.display === 'none') return;
         const graph = app.view.graph;
-        if (w.isConnection) {
-            const b = w.cell.getBBox();
-            const mid = graph.localToClient(b.x + b.width / 2, b.y + b.height / 2);
-            this.el.style.top = (mid.y - this.el.offsetHeight - 12) + 'px';
-            this.el.style.left = (mid.x - this.el.offsetWidth / 2) + 'px';
-            return;
-        }
         const topLeft = graph.localToClient(w.getAbsoluteX(), w.getAbsoluteY());
         const topRight = graph.localToClient(w.getAbsoluteX() + w.getWidth(), w.getAbsoluteY());
         this.el.style.top = (topLeft.y + 10) + 'px';
@@ -154,16 +140,25 @@ export class OverlayMenu {
         } else if (figure instanceof Label) {
             openCustomMenu('.custom-menu.label', x, y, (action) => {
                 const color = action.split("-")[1];
-                undoStep(() => {
-                    if (action.startsWith("bg")) {
-                        figure.setBackgroundColor(color);
-                        figure.setColor(color);
-                    } else {
-                        figure.setFontColor(color);
-                    }
-                });
+                if (color === 'custom') {
+                    const current = figure.cell.attr(action.startsWith("bg") ? 'body/fill' : 'text/fill');
+                    pickColor(current, x, y).then((hex) => this.applyLabelColor(figure, action, hex));
+                    return;
+                }
+                this.applyLabelColor(figure, action, color);
             });
         }
+    }
+
+    applyLabelColor(figure, action, color) {
+        undoStep(() => {
+            if (action.startsWith("bg")) {
+                figure.setBackgroundColor(color);
+                figure.setColor(color);
+            } else {
+                figure.setFontColor(color);
+            }
+        });
     }
 
     applyNodeOption(figure, action, node_connections) {

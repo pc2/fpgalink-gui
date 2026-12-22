@@ -107,6 +107,7 @@
             <li data-action="bg-yellow">Yellow</li>
             <li data-action="bg-green">Green</li>
             <li data-action="bg-blue">Blue</li>
+            <li data-action="bg-custom">Custom...</li>
         </ul>
         <div class="title">Change text color:</div>
         <ul>
@@ -117,20 +118,31 @@
             <li data-action="t-yellow">Yellow</li>
             <li data-action="t-green">Green</li>
             <li data-action="t-blue">Blue</li>
+            <li data-action="t-custom">Custom...</li>
         </ul>
     </div>
 
     <!-- Right-click menu for connections -->
     <div class='custom-menu edge'>
         <ul>
-            <li data-action="red">Red</li>
-            <li data-action="yellow">Yellow</li>
-            <li data-action="green">Green</li>
-            <li data-action="blue">Blue</li>
-        </ul>
-        <ul>
-            <li data-action="direct">Direct router</li>
-            <li data-action="default">Default router</li>
+            <li class="has-submenu" data-submenu="color">Color
+                <ul class="submenu">
+                    <li data-action="red">Red</li>
+                    <li data-action="yellow">Yellow</li>
+                    <li data-action="green">Green</li>
+                    <li data-action="blue">Blue</li>
+                    <li data-action="custom">Custom...</li>
+                </ul>
+            </li>
+            <li class="has-submenu" data-submenu="router">Router
+                <ul class="submenu">
+                    <li data-action="default">Default</li>
+                    <li data-action="spline">Spline</li>
+                    <li data-action="manhattan">Manhattan</li>
+                    <li data-action="bridged">Manhattan Bridged</li>
+                    <li data-action="direct">Direct</li>
+                </ul>
+            </li>
         </ul>
         <ul>
             <li class="clear" data-action="delete">Delete</li>

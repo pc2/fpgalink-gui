@@ -209,7 +209,10 @@ export function openCustomMenu(selector, x, y, onAction, { hide = [] } = {}) {
     menu.style.top = y + "px";
     menu.style.left = x + "px";
 
+    const closeSubmenus = () => menu.querySelectorAll('li.has-submenu.open').forEach((li) => li.classList.remove('open'));
+    closeSubmenus();
     const close = () => {
+        closeSubmenus();
         menu.style.display = 'none';
         document.removeEventListener('mousedown', docHandler);
         menu.removeEventListener('click', itemHandler);
@@ -220,10 +223,43 @@ export function openCustomMenu(selector, x, y, onAction, { hide = [] } = {}) {
     const itemHandler = (ev) => {
         const li = ev.target.closest('li');
         if (!li || !menu.contains(li)) return;
+        if (li.classList.contains('has-submenu')) {
+            const open = !li.classList.contains('open');
+            closeSubmenus();
+            if (open) {
+                li.classList.add('open');
+                const sub = li.querySelector('.submenu');
+                sub.classList.remove('flip');
+                if (sub.getBoundingClientRect().right > window.innerWidth) sub.classList.add('flip');
+            }
+            return;
+        }
         const action = li.dataset.action;
         close();
         onAction(action);
     };
     document.addEventListener('mousedown', docHandler);
     menu.addEventListener('click', itemHandler);
+}
+
+let colorInput;
+const colorProbe = document.createElement('canvas').getContext('2d');
+
+// Opens the native color picker at (x, y); resolves with '#rrggbb' once a
+// color is chosen. A cancelled picker never resolves.
+export function pickColor(initial, x, y) {
+    if (!colorInput) {
+        colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.className = 'color-picker';
+        document.body.appendChild(colorInput);
+    }
+    colorProbe.fillStyle = '#000000';
+    colorProbe.fillStyle = initial || '#000000';
+    colorInput.value = colorProbe.fillStyle.startsWith('#') ? colorProbe.fillStyle : '#000000';
+    Object.assign(colorInput.style, { left: x + 'px', top: y + 'px' });
+    return new Promise((resolve) => {
+        colorInput.onchange = () => resolve(colorInput.value);
+        colorInput.click();
+    });
 }

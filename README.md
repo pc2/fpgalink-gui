@@ -24,8 +24,10 @@ For more detailed information about FPGA-to-FPGA networking, please refer to the
 
 - **Editing and Configuring**:
    - Utilize the **Undo** and **Redo** buttons at the top left corner, or **Ctrl/Cmd+Z** and **Ctrl/Cmd+Shift+Z** (**Ctrl+Y**), to adjust your design as needed. Every edit, including an import or a node option, is a single undo step.
-   - Click a node to open its overlay menu (rotate, delete, predefined connection options); click a connection to select it and delete it with the **✕** button or the **Delete** key.
+   - Click a node to open its overlay menu (rotate, delete, predefined connection options); left- or right-click a connection to select it and open its menu: **Color** and **Router** open a submenu (any of the routings, or the default), **Delete** removes it; the **Delete** key also removes selected connections.
    - Drag a box on the empty canvas to select several nodes, switches and labels (hold **Shift**, **Ctrl** or **Cmd** to add to the selection). Dragging any selected element moves the whole selection; the rotate and **✕** buttons act on all selected elements, and a rotated group keeps its arrangement and its top-left corner.
+   - The **Color** submenu offers preset colors and **Custom...** with a color picker; with several connections selected (Shift-click), the change applies to all of them. Labels offer the same custom colors in their options menu.
+   - Hover a connection to highlight it, or hover a node, FPGA or channel to highlight all of its connections and draw them on top. This also works in the embedded view.
    - Once your configuration is complete, use the following options to save or share it:
      - **Copy --fpgalink**: Generates a command for use with the `changeFPGAlinks` bash command to configure your FPGA setup.
      - **Copy URL**: Copies a URL that restores the complete configuration (nodes, names, connections, colors, labels and layout), allowing you to share or revisit it later.

@@ -3,7 +3,7 @@ import { app } from './state.js';
 import { ColorEnum, hexToRgb } from './enums.js';
 import { SwitchShape, ChannelShape } from './shapes.js';
 import {
-    openCustomMenu,
+    openCustomMenu, pickColor,
 } from './util.js';
 import { CommandDelete, undoStep } from './commands.js';
 
@@ -145,10 +145,9 @@ export class HoverConnection {
         if (source instanceof Edge) {
             // wrap an existing X6 edge (created by interactive connecting)
             this.cell = source;
-            this._color = null;
         } else {
             const r = routing || { router: defaultRouterName, connector: defaultConnectorName };
-            this._color = color || ColorEnum.green;
+            const stroke = color || ColorEnum.green;
             this.cell = Edge.create({
                 shape: 'fpga-link',
                 zIndex: 9999,
@@ -156,7 +155,7 @@ export class HoverConnection {
                 target: { cell: targetPort.owner.cell, port: targetPort.id },
                 router: { name: r.router },
                 connector: { name: r.connector },
-                attrs: { line: { stroke: this._color.startsWith('#') ? this._color : '#' + this._color } },
+                attrs: { line: { stroke: stroke.startsWith('#') ? stroke : '#' + stroke } },
             });
             this._sourcePort = source;
             this._targetPort = targetPort;
@@ -182,10 +181,9 @@ export class HoverConnection {
     get end() { const p = this.cell.getTargetPoint(); return { x: p.x, y: p.y }; }
 
     setColor(hex) {
-        this._color = hex;
         this.cell.attr('line/stroke', hex.startsWith('#') ? hex : '#' + hex);
     }
-    getColor() { return hexToRgb(this._color || ColorEnum.green); }
+    getColor() { return hexToRgb(this.cell.attr('line/stroke') || ColorEnum.green); }
 
     // Set router/connector by their native X6 names. keepVertices is internal
     // (torus view drives the straight router through manual vertices).
@@ -248,12 +246,70 @@ export function initConnections(view) {
     graph.on('history:undo', ({ cmds }) => afterHistory(cmds, true));
     graph.on('history:redo', ({ cmds }) => afterHistory(cmds, false));
 
+    initHover(view);
+
+    // left click selects (view.onCellClick runs first), right click selects
+    // unless the link is already part of the selection; both open the link menu
+    graph.on('edge:click', ({ e, edge }) => {
+        const conn = view.edgeWrappers.get(edge);
+        if (conn && conn.isSelected() && !app.readOnly) showEdgeMenu(e, conn);
+    });
     graph.on('edge:contextmenu', ({ e, edge }) => {
         e.preventDefault?.();
-        if (app.readOnly) return;
         const conn = view.edgeWrappers.get(edge);
-        if (conn) showEdgeMenu(e, conn);
+        if (!conn || app.readOnly) return;
+        if (!conn.isSelected()) {
+            if (!(e.shiftKey || e.ctrlKey || e.metaKey)) view.clearSelection();
+            view.select(conn);
+        }
+        showEdgeMenu(e, conn);
     });
+}
+
+// Hovering a link, or a figure with links, highlights those links like a selection.
+function initHover(view) {
+    const graph = view.graph;
+    let hovered = [];
+    // hovered links are drawn on top; their DOM position is restored afterwards
+    let raised = [];
+    const highlight = (edges) => {
+        for (const e of hovered) graph.findView(e)?.removeClass('hovered');
+        for (const { el, parent, next } of raised.reverse()) {
+            if (el.parentNode !== parent) continue;
+            if (next && next.parentNode === parent) parent.insertBefore(el, next);
+        }
+        raised = [];
+        hovered = edges;
+        for (const e of hovered) {
+            const v = graph.findView(e);
+            if (!v) continue;
+            v.addClass('hovered');
+            const el = v.container, parent = el.parentNode;
+            if (!parent) continue;
+            raised.push({ el, parent, next: el.nextSibling });
+            parent.appendChild(el);
+        }
+    };
+    const edgesOf = (node) => {
+        const w = view.cellWrappers.get(node);
+        // a channel is drawn as two stacked boxes; links may end on either
+        if (w instanceof ChannelShape && w.siblingChannel) {
+            return [w, w.siblingChannel].flatMap((c) => graph.getConnectedEdges(c.cell));
+        }
+        return graph.getConnectedEdges(node, { deep: true });
+    };
+    // follows the cell under the pointer: raising a link under the pointer
+    // breaks the browser's enter/leave events for it
+    let source = null;
+    const update = (target) => {
+        const id = target?.closest?.('.x6-cell')?.getAttribute('data-cell-id') || null;
+        if (id === source) return;
+        source = id;
+        const cell = id && graph.getCellById(id);
+        highlight(!cell ? [] : cell.isEdge() ? [cell] : edgesOf(cell));
+    };
+    graph.container.addEventListener('mousemove', (e) => update(e.target), true);
+    graph.container.addEventListener('mouseleave', () => update(null));
 }
 
 function validatePortPair(sp, tp) {
@@ -330,13 +386,18 @@ function showEdgeMenu(e, conn) {
     const clientY = e.clientY ?? e.originalEvent?.clientY ?? 0;
     openCustomMenu('.custom-menu.edge', clientX, clientY, (action) => {
         const targets = app.view.lines.data.filter((l) => l === conn || l.isSelected());
+        if (action === 'custom') {
+            pickColor(conn.cell.attr('line/stroke'), clientX, clientY)
+                .then((hex) => undoStep(() => targets.forEach((line) => line.setColor(hex))));
+            return;
+        }
         undoStep(() => targets.forEach((line) => {
             switch (action) {
                 case 'red': case 'yellow': case 'green': case 'blue':
                     line.setColor(ColorEnum[action]);
                     break;
-                case 'direct':
-                    applyDirectRouter(line);
+                case 'spline': case 'manhattan': case 'bridged': case 'direct':
+                    line.setRouting(ROUTINGS[action].router, ROUTINGS[action].connector);
                     break;
                 case 'default':
                     line.setRouting(defaultRouterName, defaultConnectorName);
